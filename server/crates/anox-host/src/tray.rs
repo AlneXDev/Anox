@@ -43,18 +43,23 @@ pub fn launch_dashboard_app() {
         *guard = Some(Instant::now());
     }
 
-    let Ok(cur_exe) = std::env::current_exe() else {
-        warn!("could not resolve current_exe to launch anox-app");
-        return;
-    };
-    let Some(dir) = cur_exe.parent() else {
-        return;
-    };
-    let app_exe = dir.join("anox-app.exe");
-    if !app_exe.exists() {
-        warn!(path = %app_exe.display(), "anox-app.exe not found beside anox-host.exe");
-        return;
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(cur_exe) = std::env::current_exe()
+        && let Some(dir) = cur_exe.parent()
+    {
+        candidates.push(dir.join("anox-app.exe"));
     }
+    if let Some(env_app) = std::env::var_os("ANOX_APP_EXE") {
+        candidates.push(std::path::PathBuf::from(env_app));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        candidates.push(std::path::PathBuf::from(local).join("Anox").join("anox-app.exe"));
+    }
+
+    let Some(app_exe) = candidates.into_iter().find(|p| p.is_file()) else {
+        warn!("anox-app.exe not found beside anox-host.exe or in install folder");
+        return;
+    };
 
     match Command::new(&app_exe).spawn() {
         Ok(_) => info!(path = %app_exe.display(), "launched anox-app Control Center"),

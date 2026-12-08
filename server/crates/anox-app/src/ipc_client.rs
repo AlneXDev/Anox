@@ -170,41 +170,98 @@ fn send_ipc(disc: &DaemonDiscovery, command: DaemonCommand) -> Result<DaemonResp
         .map_err(|e| format!("malformed IPC response: {e}"))
 }
 
-fn ensure_daemon_running() -> bool {
+#[cfg(has_embedded_host)]
+const EMBEDDED_HOST_BYTES: &[u8] = include_bytes!(env!("ANOX_HOST_EXE"));
+
+fn find_or_extract_host_exe() -> Result<std::path::PathBuf, String> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(cur_exe) = std::env::current_exe()
+        && let Some(dir) = cur_exe.parent()
+    {
+        candidates.push(dir.join("anox-host.exe"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let local = std::path::PathBuf::from(local);
+        candidates.push(local.join("Anox").join("anox-host.exe"));
+        candidates.push(local.join("AnoxRemote").join("bin").join("anox-host.exe"));
+    }
+    if let Some(pf) = std::env::var_os("ProgramFiles") {
+        candidates.push(std::path::PathBuf::from(pf).join("Anox").join("anox-host.exe"));
+    }
+
+    if let Some(existing) = candidates.into_iter().find(|p| p.is_file()) {
+        // Refresh the cached fallback copy if it came from our embedded bin dir and size differs.
+        #[cfg(has_embedded_host)]
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let fallback = std::path::PathBuf::from(local)
+                .join("AnoxRemote")
+                .join("bin")
+                .join("anox-host.exe");
+            if existing == fallback
+                && existing
+                    .metadata()
+                    .is_ok_and(|m| m.len() != EMBEDDED_HOST_BYTES.len() as u64)
+            {
+                let tmp = fallback.with_extension("exe.tmp");
+                if std::fs::write(&tmp, EMBEDDED_HOST_BYTES).is_ok() {
+                    let _ = std::fs::rename(&tmp, &fallback);
+                }
+            }
+        }
+        return Ok(existing);
+    }
+
+    #[cfg(has_embedded_host)]
+    {
+        let bin_dir = std::env::var_os("LOCALAPPDATA")
+            .map(|b| std::path::PathBuf::from(b).join("AnoxRemote").join("bin"))
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            })
+            .ok_or_else(|| "Unable to resolve writable folder for anox-host.exe".to_string())?;
+        std::fs::create_dir_all(&bin_dir)
+            .map_err(|e| format!("Failed creating {}: {e}", bin_dir.display()))?;
+        let target = bin_dir.join("anox-host.exe");
+        let tmp = bin_dir.join("anox-host.exe.tmp");
+        std::fs::write(&tmp, EMBEDDED_HOST_BYTES)
+            .map_err(|e| format!("Failed extracting anox-host.exe: {e}"))?;
+        let _ = std::fs::remove_file(&target);
+        std::fs::rename(&tmp, &target)
+            .map_err(|e| format!("Failed staging anox-host.exe: {e}"))?;
+        Ok(target)
+    }
+
+    #[cfg(not(has_embedded_host))]
+    Err("anox-host.exe not found next to anox-app.exe — install with anox-setup.exe or download both EXEs together".to_string())
+}
+
+fn ensure_daemon_running() -> Result<(), String> {
     if let Some(disc) = read_discovery()
         && send_ipc(&disc, DaemonCommand::Snapshot).is_ok()
     {
-        return true;
+        return Ok(());
     }
 
-    let Ok(cur_exe) = std::env::current_exe() else {
-        return false;
-    };
-    let Some(dir) = cur_exe.parent() else {
-        return false;
-    };
-    let host_exe = dir.join("anox-host.exe");
-    if !host_exe.exists() {
-        return false;
+    let host_exe = find_or_extract_host_exe()?;
+    let mut cmd = Command::new(&host_exe);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    if let Ok(cur_exe) = std::env::current_exe() {
+        cmd.env("ANOX_APP_EXE", cur_exe);
     }
-
-    let spawned = Command::new(&host_exe)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .is_ok();
-    if !spawned {
-        return false;
-    }
+    cmd.spawn()
+        .map_err(|e| format!("Failed launching {}: {e}", host_exe.display()))?;
 
     for _ in 0..24 {
         std::thread::sleep(Duration::from_millis(150));
         if let Some(disc) = read_discovery()
             && send_ipc(&disc, DaemonCommand::Snapshot).is_ok()
         {
-            return true;
+            return Ok(());
         }
     }
-    false
+    Err("anox-host.exe started but local IPC bridge did not respond in time".to_string())
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -221,7 +278,11 @@ fn worker_loop(
     rx: Receiver<WorkerAction>,
 ) {
     // Auto-start lightweight background tray daemon if it isn't running yet.
-    ensure_daemon_running();
+    if let Err(err) = ensure_daemon_running()
+        && let Ok(mut guard) = shared.lock()
+    {
+        push_notice(Arc::make_mut(&mut *guard), err, true);
+    }
 
     let mut selected_media: Option<String> = None;
     let mut last_slow_poll = Instant::now() - Duration::from_secs(10);
@@ -356,17 +417,16 @@ fn worker_loop(
                         ctx.request_repaint();
                     }
                     WorkerAction::StartOrEnsureDaemon => {
-                        let started = ensure_daemon_running();
+                        let res = ensure_daemon_running();
                         if let Ok(mut guard) = shared.lock() {
-                            push_notice(
-                                Arc::make_mut(&mut *guard),
-                                if started {
-                                    "Lightweight daemon connected".into()
-                                } else {
-                                    "Could not start anox-host.exe".into()
-                                },
-                                !started,
-                            );
+                            match res {
+                                Ok(()) => push_notice(
+                                    Arc::make_mut(&mut *guard),
+                                    "Lightweight daemon connected".to_string(),
+                                    false,
+                                ),
+                                Err(err) => push_notice(Arc::make_mut(&mut *guard), err, true),
+                            }
                         }
                         last_ipc_poll = Instant::now() - Duration::from_secs(5);
                         ctx.request_repaint();
