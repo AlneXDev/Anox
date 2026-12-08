@@ -1,73 +1,171 @@
+<div align="center">
+
+<img src="docs/anox-mark.svg" alt="Anox logo" width="88" height="88" />
+
 # Anox
 
-Phone-as-input-device for Windows. Built to beat Unified Remote and Remote Mouse on the two
-things they both get wrong: input latency, and being a grid of dumb buttons.
+**Low-latency LAN-first Android touchpad, keyboard, media deck & control center for Windows.**
 
-- **Android client** — Kotlin + Compose
-- **Windows host** — Rust, no runtime, no installer dependencies
-- **LAN-first** — no account, no cloud relay, no telemetry
+Built with a native Rust host/DX12 UI and Kotlin + Jetpack Compose — zero accounts, zero cloud relays, zero paywalls.
 
-Full design and roadmap: [`PLAN.md`](PLAN.md).
+[![Release](https://img.shields.io/badge/release-v0.1.0-111318?style=flat-square&logo=github)](https://github.com/AlneXDev/anox/releases/tag/v0.1.0)
+[![Windows](https://img.shields.io/badge/Windows-Rust%20%2B%20DX12%20%2F%20wgpu-1f2937?style=flat-square&logo=windows)](server/Cargo.toml)
+[![Android](https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-10b981?style=flat-square&logo=android)](android/app/build.gradle.kts)
+[![Crypto](https://img.shields.io/badge/crypto-P--256%20%2B%20AES--256--GCM-2563eb?style=flat-square)](docs/protocol.md)
+[![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](server/Cargo.toml)
 
-## Features
+<p>
+  <a href="https://github.com/AlneXDev/anox/releases/latest"><strong>Download Latest Release</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#features">Features</a>
+  &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a>
+  &nbsp;·&nbsp;
+  <a href="#build-from-source">Build from Source</a>
+</p>
 
-- **120 Hz zero-recomposition touchpad** — pointer acceleration, natural kinetic scroll, two-finger pinch zoom (`PT_TOUCH` + `Ctrl+Wheel` fallback), three/four-finger chords, palm/edge rejection, and calibrated gyro mouse.
-- **Keys, Media, Web & Apps** — full system-IME text sync, 4-pane `Win` super key, hardware volume + SMTC media scrubber, CoreAudio per-app mixer, live launcher with Windows app icons, two-way clipboard (text + image + `CF_HDROP` file transfer), and custom macro decks.
-- **LAN-first E2E encryption** — P-256 ECDH + AES-256-GCM over TCP/UDP (`47632/tcp`, `47633/udp`), QR pairing with host-key pinning, mDNS (`_anox._udp`) discovery, Tailscale detection, Wake-on-LAN, and offline Classic Bluetooth RFCOMM fallback.
-- **Windows Control Center & Tray Host** — split DX12/`wgpu` desktop dashboard (`anox-app.exe`), 6 MB background daemon (`anox-host.exe`), session disconnect & daemon shutdown controls, and single-file installer (`anox-setup.exe`).
-- **Android Material / Compose UI** — 32 theme packs + Material You, OLED black mode, AGSL live shaders, guided Welcome Setup, and one-tap Reconnect / Wake / Forget / Disconnect controls.
+</div>
+
+---
 
 ## Download
 
-Grab the latest Windows installer (`anox-setup.exe`), standalone Windows executables (`anox-app.exe` + `anox-host.exe`), and Android APK (`anox-release.apk`) from [GitHub Releases](../../releases).
+Grab prebuilt binaries from the [**v0.1.0 Release**](https://github.com/AlneXDev/anox/releases/tag/v0.1.0):
 
-## Status
+| Target | Asset | Notes |
+|---|---|---|
+| **Windows (Installer)** | `anox-setup.exe` | Recommended single-file installer — sets up Control Center, tray daemon, shortcuts, and Windows Firewall rules |
+| **Windows (Standalone)** | `anox-app.exe` | Self-contained executable — automatically stages & starts the embedded `anox-host.exe` service if absent |
+| **Windows (Portable ZIP)** | `Anox-Windows-Portable-v0.1.0.zip` | Both `anox-app.exe` and `anox-host.exe` side-by-side |
+| **Android** | `anox-release.apk` | Signed ARM64 / universal APK (`minSdk 26`) |
 
-| Phase | State |
-|---|---|
-| 0 — Bootstrap | **done** — workspace builds, APK installs, host serves a handshake |
-| 1 — Pairing & discovery | **done** — mDNS `_anox._udp` discovery, QR scan with host-key pin, remembered hosts in Android Keystore, per-IP rate limiting, exponential auto-reconnect, offline Classic Bluetooth RFCOMM/SPP fallback (same E2E crypto) |
-| 2 — Touchpad gestures | **done** — zero-recomposition 120 Hz pad surface, pointer acceleration, per-app precision scaling, kinetic scroll (natural default + adjustable speed), optional double-tap-and-drag & one-hand scroll rail, three/four-finger chords, palm/edge rejection, configurable gesture map, long-press right click with haptic detent, semantic pinch zoom (`PT_TOUCH` + `Ctrl+wheel` fallback), and optional unified mouse bar |
-| 3 — Text, keys, clipboard & files | **done** — system-IME text (Enter sends & clears, full text selection copy/paste), 4-pane Windows logo super key (tap Start / hold or latch `Win+X` combos), multi-line send buffer with unsent undo, layout-aware numpad, per-surface haptic/visual echo switches, two-way text + image + file transfer (`CF_HDROP` pull + phone upload to `Downloads\Anox`) with secret withholding |
-| 4 — Layouts & dock | **done** — pages of cells, key/text/launch/shell/delay/media actions, instant top pack switcher, action-glyph cards, on-phone editor, OBS/VLC/Discord/Spotify/VS Code/Blender/Slides presets, reorderable/hideable dock with foreground auto-order |
-| 5 — Smart remote | **done** — Windows SMTC media session state + live timeline seek scrubber (`−10S`/`+10S`), CoreAudio per-app & master volume mixer, local app list with extracted Windows app icons (`icon_b64`) & friendly names (`switch`/`maximize`/`close`/`launch`), icon-driven Web Remote + local bookmarks |
-| 6 — Multi-monitor, power, extras | **done** — monitor map + cursor jump + edge-wrap, confirmed power actions with Wi-Fi guard, Wake-on-LAN (`WAKE`) for saved hosts, PNG/DIB image clipboard with TTL & secret withholding, calibrated gyro mouse, left-handed dock, hardware volume keys |
-| 7 — Polish & hardening | **done** — Windows `tray-icon` + DX12/`wgpu` desktop control center (`anox-app.exe`), split lightweight tray daemon (`anox-host.exe`), single-file `anox-setup.exe` installer, OOB first-install Welcome Setup with interactive live theme preview defaulting to `Forest` + `Glass` + `Aurora` + `Mint`, dynamic transport detection (`Tailscale`/`Wi-Fi`/`LAN`/`Bluetooth`), optical tracking trackpad canvas (`PadOpticalTrackingCanvas`), zero-FBO Gaussian shadows & vsync-synced AGSL shaders, Appearance Studio (32 theme packs + Material You, Light/Dark/System, True Black OLED Saver, 6 surface styles + Corner/Spacing fine-tuning, 15 GPU AGSL live shaders + intensity, Text Size, Motion `Full`/`Calm`/`Off`), low-battery haptic guard, on-demand guide/diagnostics, `--install-firewall` CLI |
+---
 
-## Build
+## Features
 
-### Host, Control Center & Installer (Windows)
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Precision Input
+- **120 Hz zero-recomposition trackpad** with pointer acceleration and per-app sensitivity profiles
+- **Natural kinetic scroll**, one-hand scroll rail, double-tap-and-drag, and optional mouse button bar (`L`/`MID`/`R`/`X1`/`X2`)
+- **Semantic pinch zoom** (`PT_TOUCH` with `Ctrl+Wheel` fallback) & OS-level 3/4-finger chords
+- **Edge-palm rejection**, desktop cursor edge-wrap, and calibrated gyroscope mouse
+
+</td>
+<td width="50%" valign="top">
+
+### Control, Media & Clipboard
+- **System-IME keyboard** with diffing commit bar, toggleable matte key deck, Windows Super key, `Nav`/`Fn`/`Num` modes, and multi-line `Draft` buffer
+- **Windows SMTC media deck** with multi-player switcher, live timeline scrubber (`-10S`/`+10S`), browser tab buttons, and **CoreAudio per-app mixer**
+- **Window & app launcher** extracting real `48×48` Windows app icons (`switch`/`maximize`/`close`/`launch`)
+- **Two-way clipboard & files**: text, PNG/DIB images, and `CF_HDROP` file transfer with secret-format withholding
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Security & Networking
+- **P-256 ECDH → HKDF-SHA256 → AES-256-GCM** encrypted control (`47632/tcp`) and UDP input plane (`47633/udp`)
+- **QR & pair-code onboarding** with SPKI host-key pinning, per-IP rate limiting, and Android Keystore trust tokens
+- **mDNS (`_anox._udp.local.`)** auto-discovery, Tailscale transport detection, Wake-on-LAN (`WAKE`), and exponential auto-reconnect
+- **Offline Bluetooth RFCOMM/SPP** fallback carrying the exact same E2E crypto framing
+
+</td>
+<td width="50%" valign="top">
+
+### Split Desktop & Material Studio
+- **Lightweight `anox-host.exe`** tray daemon (~6 MB memory) communicating over authenticated localhost IPC
+- **Hardware-accelerated DX12/`wgpu` Control Center** (`anox-app.exe`) with supersampled splash mark, one-click phone **Disconnect**, and **Turn Off Daemon**
+- **32 Android theme packs** + Material You, True Black OLED mode, 6 surface schools (`Glass`, `Solid`, `Soft`, `Brutal`, `Paper`, `Signal`), and 15 AGSL live shaders
+- **Customizable macro decks** with OBS, VLC, Discord, Spotify, VS Code, Blender, and Slides presets
+
+</td>
+</tr>
+</table>
+
+---
+
+## Architecture
+
+```text
+  Android (Kotlin + Jetpack Compose)                  Windows (Rust Workspace)
+ ┌──────────────────────────────────┐               ┌───────────────────────────────────┐
+ │  PadOpticalTrackingCanvas (120Hz)│── UDP :47633 ─▶│  anox-host (TIME_CRITICAL thread) │
+ │  Keys · Media · Apps · Clip · Web│               │   ├─ SendInput / PT_TOUCH / Coalescer
+ │  NsdManager + Keystore + CameraX │◀─ TCP :47632 ─│   ├─ SMTC · CoreAudio · Clipboard   │
+ │  Bluetooth RFCOMM fallback       │  (AES-GCM E2E)│   └─ Tray Icon + Localhost IPC      │
+ └──────────────────────────────────┘               └──────────────────┬────────────────┘
+                                                                       │ authenticated IPC
+                                                    ┌──────────────────▼────────────────┐
+                                                    │  anox-app (DX12 / wgpu Dashboard) │
+                                                    └───────────────────────────────────┘
+```
+
+| Channel | Port / Protocol | Purpose |
+|---|---|---|
+| **Control** | `47632/tcp` | Length-prefixed JSON frames (pairing, clipboard, media, SMTC/CoreAudio, apps, macros, power) |
+| **Input** | `47633/udp` | Sealed binary fire-and-forget pointer deltas, scroll, clicks, and touch events |
+| **Discovery** | `_anox._udp.local.` | Local mDNS host advertisement carrying host metadata & SPKI pin |
+| **Offline** | Bluetooth RFCOMM | Fallback control + sealed input framing when Wi-Fi/LAN is unavailable |
+
+---
+
+## Build from Source
+
+<details>
+<summary><strong>Windows Host, Control Center & Installer (Rust 1.98 MSVC)</strong></summary>
+
+Requires Windows with Visual Studio C++ Build Tools & Windows 10/11 SDK (`rc.exe` for icon/version resources). Toolchain is pinned via `server/rust-toolchain.toml`.
 
 ```powershell
 cd server
-cargo build --release --bin anox-host --bin anox-app
+
+# Build binaries in order so anox-app embeds anox-host and anox-setup embeds both
+cargo build --release --bin anox-host
+cargo build --release --bin anox-app
 cargo build --release --bin anox-setup
+
+# Lint & test workspace
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-cargo run --bin anox-host              # tray daemon + control/input listener
+# Run manually
+cargo run --bin anox-host              # tray daemon
 cargo run --bin anox-app               # DX12 Control Center UI
 cargo run --bin anox-host -- --headless --install-firewall
 ```
 
-Toolchain is pinned by `server/rust-toolchain.toml` to `1.98.1-x86_64-pc-windows-msvc`.
-Linking needs the MSVC build tools (Visual Studio with the C++ workload).
+</details>
 
-### Client (Android)
+<details>
+<summary><strong>Android Client (Kotlin / Jetpack Compose, compileSdk 37)</strong></summary>
+
+Requires JDK 17+ (`JAVA_HOME`) and Android SDK configured in `android/local.properties`.
 
 ```powershell
 cd android
-# Set JAVA_HOME to your JDK 17+ path
+
+.\gradlew.bat testDebugUnitTest
 .\gradlew.bat assembleDebug
 .\gradlew.bat assembleRelease
+
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-`local.properties` (git-ignored) points Gradle at the Android SDK. The project targets
-**compileSdk 37** and builds cleanly with JDK 17+ under Gradle 9.x.
+</details>
 
-## Ports
+<details>
+<summary><strong>Repository Documentation</strong></summary>
 
-| Port | Plane |
+| Document | Contents |
 |---|---|
-| 47632/tcp | control — ordered, reliable, TLS in Phase 1 |
-| 47633/udp | input — unordered, fire-and-forget pointer deltas |
+| [`PLAN.md`](PLAN.md) | Architecture, protocol choices, and phase breakdown |
+| [`HANDOFF.md`](HANDOFF.md) | Crate/module overview and build/launch recipes |
+| [`docs/protocol.md`](docs/protocol.md) | Wire protocol frames and cryptographic specification |
+| [`docs/design.md`](docs/design.md) | Surface design language, typography, and motion rules |
+| [`docs/test-report.md`](docs/test-report.md) | Hardware verification, latency, and frame-time logs |
+
+</details>
