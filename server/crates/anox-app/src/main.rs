@@ -37,6 +37,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NavSection {
+    Home,
     Overview,
     Media,
     DisplaysApps,
@@ -45,7 +46,8 @@ enum NavSection {
 }
 
 impl NavSection {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
+        Self::Home,
         Self::Overview,
         Self::Media,
         Self::DisplaysApps,
@@ -55,6 +57,7 @@ impl NavSection {
 
     fn title(self) -> &'static str {
         match self {
+            Self::Home => "Home",
             Self::Overview => "Overview",
             Self::Media => "Media",
             Self::DisplaysApps => "Displays",
@@ -65,6 +68,7 @@ impl NavSection {
 
     fn icon(self) -> NavIcon {
         match self {
+            Self::Home => NavIcon::Home,
             Self::Overview => NavIcon::Overview,
             Self::Media => NavIcon::Media,
             Self::DisplaysApps => NavIcon::Displays,
@@ -88,7 +92,7 @@ struct LaunchArgs {
 }
 
 fn parse_launch_args() -> LaunchArgs {
-    let mut section = NavSection::Overview;
+    let mut section = NavSection::Home;
     let mut force_welcome = false;
     let mut no_splash = false;
     let mut args = std::env::args().skip(1);
@@ -101,11 +105,12 @@ fn parse_launch_args() -> LaunchArgs {
             && let Some(val) = args.next()
         {
             section = match val.to_lowercase().as_str() {
+                "overview" | "pair" => NavSection::Overview,
                 "media" => NavSection::Media,
                 "displays" | "apps" => NavSection::DisplaysApps,
                 "devices" | "inbox" => NavSection::DevicesInbox,
                 "settings" | "theme" => NavSection::Settings,
-                _ => NavSection::Overview,
+                _ => NavSection::Home,
             };
         }
     }
@@ -286,7 +291,7 @@ impl AnoxDashboardApp {
     fn finish_welcome(&mut self) {
         mark_welcome_done();
         self.show_welcome = false;
-        self.section = NavSection::Overview;
+        self.section = NavSection::Home;
     }
 }
 
@@ -328,18 +333,21 @@ impl eframe::App for AnoxDashboardApp {
             ctx.input(|i| {
                 let mut switched = false;
                 if i.key_pressed(egui::Key::Num1) {
-                    self.section = NavSection::Overview;
+                    self.section = NavSection::Home;
                     switched = true;
                 } else if i.key_pressed(egui::Key::Num2) {
-                    self.section = NavSection::Media;
+                    self.section = NavSection::Overview;
                     switched = true;
                 } else if i.key_pressed(egui::Key::Num3) {
-                    self.section = NavSection::DisplaysApps;
+                    self.section = NavSection::Media;
                     switched = true;
                 } else if i.key_pressed(egui::Key::Num4) {
-                    self.section = NavSection::DevicesInbox;
+                    self.section = NavSection::DisplaysApps;
                     switched = true;
                 } else if i.key_pressed(egui::Key::Num5) {
+                    self.section = NavSection::DevicesInbox;
+                    switched = true;
+                } else if i.key_pressed(egui::Key::Num6) {
                     self.section = NavSection::Settings;
                     switched = true;
                 }
@@ -554,6 +562,9 @@ impl AnoxDashboardApp {
                                             })
                                             .show(ui, |ui| {
                                                 match self.section {
+                                                    NavSection::Home => {
+                                                        self.render_home(ui, ctx, p, snap);
+                                                    }
                                                     NavSection::Overview => {
                                                         self.render_overview(ui, ctx, p, snap);
                                                     }
@@ -1246,6 +1257,336 @@ impl AnoxDashboardApp {
             self.is_maximized = !self.is_maximized;
             ctx.send_viewport_cmd(ViewportCommand::Maximized(self.is_maximized));
         }
+    }
+
+    fn render_home(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        p: Palette,
+        snap: &LiveState,
+    ) {
+        let daemon = snap.daemon.as_ref();
+        let peer_ip = daemon.and_then(|d| d.connected_peer.as_deref());
+
+        // Hero Welcome & Live Session Card
+        draw_glass_panel(ui, 20, true, p, Some(Margin::same(22)), |ui| {
+            ui.horizontal(|ui| {
+                let (badge_rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                paint_anox_badge(ui.painter(), badge_rect, 12, p);
+                ui.add_space(14.0);
+
+                ui.vertical(|ui| {
+                    let (headline, accent_col, subline) = match (snap.daemon_online, daemon, peer_ip) {
+                        (true, Some(d), Some(ip)) => (
+                            format!("Connected to {ip}"),
+                            p.success,
+                            format!(
+                                "120 Hz UDP :{} · Host {}:{} · Uptime {}",
+                                d.input_port,
+                                d.lan_ip,
+                                d.control_port,
+                                format_duration(d.uptime_secs)
+                            ),
+                        ),
+                        (true, Some(d), None) => (
+                            "Ready for your phone".to_string(),
+                            p.text_primary,
+                            format!(
+                                "Listening on {}:{} · Pair code {} · {} saved",
+                                d.lan_ip,
+                                d.control_port,
+                                d.pair_code,
+                                d.trusted_ids.len()
+                            ),
+                        ),
+                        (true, None, _) => (
+                            "Connecting to local daemon…".to_string(),
+                            p.text_primary,
+                            "Reading local host status".to_string(),
+                        ),
+                        (false, _, _) => (
+                            "Background Host Offline".to_string(),
+                            p.danger,
+                            "Start anox-host.exe to accept phone connections and input".to_string(),
+                        ),
+                    };
+
+                    ui.label(
+                        RichText::new(headline)
+                            .font(semibold_font(17.5))
+                            .color(accent_col),
+                    );
+                    ui.add_space(3.0);
+                    ui.label(RichText::new(subline).size(12.0).color(p.text_secondary));
+                });
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if !snap.daemon_online {
+                        if primary_pill_button(ui, "Start Host", p).clicked() {
+                            self.bridge.send(WorkerAction::StartOrEnsureDaemon);
+                        }
+                    } else {
+                        if danger_pill_button(ui, "Turn Off", p).clicked() {
+                            if self.bridge.send_shutdown_sync() {
+                                self.set_notice("Daemon turned off", false);
+                            } else {
+                                self.set_notice("Daemon is already offline", false);
+                            }
+                            self.bridge.send(WorkerAction::RefreshAll);
+                        }
+                        if let Some(ip) = peer_ip {
+                            if danger_pill_button(ui, "Disconnect", p).clicked() {
+                                self.bridge
+                                    .send(WorkerAction::DaemonCmd(DaemonCommand::DisconnectPeer));
+                                self.set_notice(format!("Disconnecting {ip}"), false);
+                            }
+                        } else if let Some(d) = daemon
+                            && subtle_pill_button(ui, &format!("Copy {}", d.pair_code), p).clicked()
+                        {
+                            ctx.copy_text(d.pair_code.clone());
+                            self.set_notice("Pair code copied", false);
+                        }
+                        if primary_pill_button(
+                            ui,
+                            if peer_ip.is_some() { "Pair QR" } else { "Pair Device" },
+                            p,
+                        )
+                        .clicked()
+                        {
+                            self.section = NavSection::Overview;
+                        }
+                    }
+                });
+            });
+        });
+
+        ui.add_space(18.0);
+
+        ui.columns(2, |cols| {
+            // Left: Now Playing & Live Environment Summary
+            cols[0].vertical(|ui| {
+                section_caption(ui, "Now Playing", None, p);
+                ui.add_space(10.0);
+
+                draw_glass_panel(ui, 18, false, p, Some(Margin::same(18)), |ui| {
+                    if let Some(sel) = snap.media.selected.as_ref() {
+                        let title = if sel.title.is_empty() {
+                            friendly_app_label(&sel.app).to_string()
+                        } else {
+                            truncate(&sel.title, 42)
+                        };
+                        let meta = if sel.artist.is_empty() {
+                            friendly_app_label(&sel.app).to_string()
+                        } else {
+                            format!("{} · {}", truncate(&sel.artist, 28), friendly_app_label(&sel.app))
+                        };
+                        ui.label(
+                            RichText::new(title)
+                                .font(semibold_font(14.5))
+                                .color(p.text_primary),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(RichText::new(meta).size(12.0).color(p.text_secondary));
+                        ui.add_space(12.0);
+                        let tid = Some(sel.id.clone());
+                        ui.horizontal(|ui| {
+                            if subtle_pill_button(ui, "Prev", p).clicked() {
+                                self.bridge.send(WorkerAction::MediaTransport {
+                                    cmd: "prev".into(),
+                                    target_id: tid.clone(),
+                                });
+                            }
+                            let play_lbl = if sel.playing { "Pause" } else { "Play" };
+                            if primary_pill_button(ui, play_lbl, p).clicked() {
+                                self.bridge.send(WorkerAction::MediaTransport {
+                                    cmd: "play_pause".into(),
+                                    target_id: tid.clone(),
+                                });
+                            }
+                            if subtle_pill_button(ui, "Next", p).clicked() {
+                                self.bridge.send(WorkerAction::MediaTransport {
+                                    cmd: "next".into(),
+                                    target_id: tid,
+                                });
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if subtle_pill_button(ui, "Mixer", p).clicked() {
+                                    self.section = NavSection::Media;
+                                }
+                            });
+                        });
+                    } else {
+                        ui.label(
+                            RichText::new("No active media playback")
+                                .font(semibold_font(13.5))
+                                .color(p.text_primary),
+                        );
+                        ui.add_space(3.0);
+                        ui.label(
+                            RichText::new("Start playback in any player to control tracks and per-app audio here.")
+                                .size(11.5)
+                                .color(p.text_secondary),
+                        );
+                        ui.add_space(10.0);
+                        if subtle_pill_button(ui, "Open Media", p).clicked() {
+                            self.section = NavSection::Media;
+                        }
+                    }
+                });
+
+                ui.add_space(18.0);
+                section_caption(ui, "System Snapshot", None, p);
+                ui.add_space(10.0);
+
+                draw_glass_panel(ui, 18, false, p, Some(Margin::ZERO), |ui| {
+                    group_info_row(
+                        ui,
+                        "Displays",
+                        "",
+                        &format!("{} active", snap.monitors.len()),
+                        p,
+                    );
+                    hairline_divider(ui, 20.0, p);
+                    group_info_row(
+                        ui,
+                        "Running Apps",
+                        "",
+                        &format!("{} windows", snap.apps.len()),
+                        p,
+                    );
+                    hairline_divider(ui, 20.0, p);
+                    group_info_row(
+                        ui,
+                        "Trusted Devices",
+                        "",
+                        &format!(
+                            "{} saved",
+                            daemon.map(|d| d.trusted_ids.len()).unwrap_or(0)
+                        ),
+                        p,
+                    );
+                    hairline_divider(ui, 20.0, p);
+                    group_info_row(
+                        ui,
+                        "Control Endpoint",
+                        "",
+                        &daemon
+                            .map(|d| format!("{}:{}", d.lan_ip, d.control_port))
+                            .unwrap_or_else(|| "Offline".into()),
+                        p,
+                    );
+                });
+            });
+
+            // Right: Quick Controls & Workspace Jumps
+            cols[1].vertical(|ui| {
+                section_caption(ui, "Quick Controls", None, p);
+                ui.add_space(10.0);
+
+                draw_glass_panel(ui, 18, false, p, Some(Margin::ZERO), |ui| {
+                    if let Some(d) = daemon {
+                        if group_toggle_row(
+                            ui,
+                            "home-edge-wrap",
+                            "Cursor Edge Wrap",
+                            "Seamless wrap across monitor borders",
+                            d.edge_wrap,
+                            p,
+                        ) {
+                            self.bridge
+                                .send(WorkerAction::DaemonCmd(DaemonCommand::SetEdgeWrap {
+                                    enabled: !d.edge_wrap,
+                                }));
+                        }
+                        hairline_divider(ui, 20.0, p);
+                        if group_toggle_row(
+                            ui,
+                            "home-clipboard",
+                            "Clipboard Sync",
+                            "Sync text & images across devices",
+                            d.clipboard_enabled,
+                            p,
+                        ) {
+                            self.bridge.send(WorkerAction::DaemonCmd(
+                                DaemonCommand::SetClipboardEnabled {
+                                    enabled: !d.clipboard_enabled,
+                                },
+                            ));
+                        }
+                        hairline_divider(ui, 20.0, p);
+                        group_action_row(
+                            ui,
+                            "Release Stuck Keys",
+                            "Clear any held Ctrl / Alt / Shift / Win",
+                            "Release",
+                            p,
+                            || {
+                                self.bridge
+                                    .send(WorkerAction::DaemonCmd(DaemonCommand::ReleaseStuckKeys));
+                            },
+                        );
+                        if let Some(ref dl) = d.downloads_dir {
+                            hairline_divider(ui, 20.0, p);
+                            group_action_row(
+                                ui,
+                                "Downloads Inbox",
+                                "Open files sent from your phone",
+                                "Open",
+                                p,
+                                || {
+                                    open_path_in_shell(dl);
+                                },
+                            );
+                        }
+                    } else {
+                        group_action_row(
+                            ui,
+                            "Host Service",
+                            "Start anox-host.exe to unlock controls & pairing",
+                            "Start",
+                            p,
+                            || {
+                                self.bridge.send(WorkerAction::StartOrEnsureDaemon);
+                            },
+                        );
+                    }
+                });
+
+                ui.add_space(18.0);
+                section_caption(ui, "Workspace", None, p);
+                ui.add_space(10.0);
+
+                draw_glass_panel(ui, 18, false, p, Some(Margin::ZERO), |ui| {
+                    group_action_row(
+                        ui,
+                        "Pairing & QR Code",
+                        "Scan QR or copy pair code and endpoint info",
+                        "Open",
+                        p,
+                        || self.section = NavSection::Overview,
+                    );
+                    hairline_divider(ui, 20.0, p);
+                    group_action_row(
+                        ui,
+                        "Displays & Apps",
+                        "Monitor topology, app switcher, and launcher",
+                        "Open",
+                        p,
+                        || self.section = NavSection::DisplaysApps,
+                    );
+                    hairline_divider(ui, 20.0, p);
+                    group_action_row(
+                        ui,
+                        "Themes & Settings",
+                        "Startup toggle, firewall rules, and appearance",
+                        "Open",
+                        p,
+                        || self.section = NavSection::Settings,
+                    );
+                });
+            });
+        });
     }
 
     fn render_overview(

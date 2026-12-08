@@ -162,6 +162,7 @@ pub struct Palette {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavIcon {
+    Home,
     Overview,
     Media,
     Displays,
@@ -793,6 +794,20 @@ pub fn paint_nav_icon(painter: &egui::Painter, rect: Rect, icon: NavIcon, color:
     let c = rect.center();
     let s = Stroke::new(1.45, color);
     match icon {
+        NavIcon::Home => {
+            let roof_left = Pos2::new(c.x - 6.0, c.y - 0.6);
+            let roof_top = Pos2::new(c.x, c.y - 5.8);
+            let roof_right = Pos2::new(c.x + 6.0, c.y - 0.6);
+            painter.line_segment([roof_left, roof_top], s);
+            painter.line_segment([roof_top, roof_right], s);
+            let left_wall = Pos2::new(c.x - 4.4, c.y - 1.6);
+            let right_wall = Pos2::new(c.x + 4.4, c.y - 1.6);
+            let base_left = Pos2::new(c.x - 4.4, c.y + 5.2);
+            let base_right = Pos2::new(c.x + 4.4, c.y + 5.2);
+            painter.line_segment([left_wall, base_left], s);
+            painter.line_segment([right_wall, base_right], s);
+            painter.line_segment([base_left, base_right], s);
+        }
         NavIcon::Overview => {
             let d = 4.4;
             let sz = Vec2::splat(3.6);
