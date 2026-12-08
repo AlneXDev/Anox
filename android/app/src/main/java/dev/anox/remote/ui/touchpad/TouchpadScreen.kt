@@ -1358,11 +1358,8 @@ private fun PadSurface(
                             )
                         }
                     }
-                } else {
-                    PadPrecisionLabel(
-                        wheelLock = wheelLock,
-                        pressedState = pressedState,
-                    )
+                } else if (wheelLock) {
+                    PadWheelLockLabel(pressedState = pressedState)
                 }
 
                 PadFloatingPills(
@@ -1426,8 +1423,7 @@ private fun PadSurface(
 }
 
 @Composable
-private fun PadPrecisionLabel(
-    wheelLock: Boolean,
+private fun PadWheelLockLabel(
     pressedState: androidx.compose.runtime.State<Boolean>,
 ) {
     val alphaAnim = remember { Animatable(1f) }
@@ -1440,9 +1436,9 @@ private fun PadPrecisionLabel(
         }
     }
     Text(
-        text = if (wheelLock) "Wheel lock · drag to scroll" else "Precision trackpad",
+        text = "Wheel lock · drag to scroll",
         style = MaterialTheme.typography.labelSmall,
-        color = if (wheelLock) AnoxColor.Accent else AnoxColor.TextTertiary.copy(alpha = 0.48f),
+        color = AnoxColor.Accent,
         textAlign = TextAlign.Center,
         modifier = Modifier.graphicsLayer { alpha = alphaAnim.value },
     )
