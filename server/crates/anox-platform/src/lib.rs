@@ -371,9 +371,9 @@ pub fn enable_win11_rounded_corners(hwnd_raw: isize) {
     }
 }
 
-/// Encodes multi-size (32, 64, 128 px) PNG-compressed Windows `.ico` bytes for the Anox mark.
+/// Encodes multi-size (16, 32, 48, 64, 128, 256 px) PNG-compressed Windows `.ico` bytes for the Anox mark.
 pub fn build_anox_ico_bytes() -> Vec<u8> {
-    let sizes = [32u32, 64u32, 128u32];
+    let sizes = [16u32, 32u32, 48u32, 64u32, 128u32, 256u32];
     let mut pngs = Vec::with_capacity(sizes.len());
     for s in sizes {
         let rgba = build_anox_icon_rgba(s);
@@ -421,7 +421,7 @@ mod tests {
     fn anox_ico_has_valid_header_and_entries() {
         let ico = build_anox_ico_bytes();
         assert!(ico.len() > 256);
-        assert_eq!(&ico[0..6], &[0, 0, 1, 0, 3, 0]);
+        assert_eq!(&ico[0..6], &[0, 0, 1, 0, 6, 0]);
     }
 
     #[test]

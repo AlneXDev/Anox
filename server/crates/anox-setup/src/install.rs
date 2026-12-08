@@ -237,7 +237,7 @@ fn register_uninstall_entry(
     let pairs = [
         ("DisplayName", "Anox", "REG_SZ"),
         ("DisplayVersion", "0.1.0", "REG_SZ"),
-        ("Publisher", "Anox", "REG_SZ"),
+        ("Publisher", "Alne", "REG_SZ"),
         ("InstallLocation", &install_dir.display().to_string(), "REG_SZ"),
         ("DisplayIcon", &ico_path.display().to_string(), "REG_SZ"),
         ("UninstallString", &uninstall_cmd, "REG_SZ"),
