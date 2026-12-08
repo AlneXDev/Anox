@@ -282,7 +282,12 @@ pub fn apply_dark_theme(ctx: &egui::Context, p: Palette) {
     visuals.widgets.active.fg_stroke = Stroke::new(1.0, p.text_primary);
     visuals.selection.bg_fill = with_alpha(p.accent, 48);
     visuals.selection.stroke = Stroke::new(1.0, p.accent);
-    ctx.set_visuals(visuals);
+
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+        style.spacing.button_padding = Vec2::new(14.0, 6.0);
+        style.visuals = visuals.clone();
+    });
 }
 
 fn unit_circle_24() -> &'static [(f32, f32); 24] {
@@ -340,17 +345,20 @@ fn paint_radial_glow(
 }
 
 pub fn paint_aurora_backdrop(painter: &egui::Painter, rect: Rect, p: Palette) {
-    let top_center = Pos2::new(rect.left() + rect.width() * 0.28, rect.top() + rect.height() * 0.06);
-    let bot_center = Pos2::new(rect.right() - rect.width() * 0.14, rect.bottom() - rect.height() * 0.12);
-    let r_top = rect.width().max(rect.height()) * 0.50;
-    let r_bot = rect.width().max(rect.height()) * 0.42;
+    let top_center = Pos2::new(rect.left() + rect.width() * 0.24, rect.top() + rect.height() * 0.04);
+    let mid_center = Pos2::new(rect.left() + rect.width() * 0.62, rect.top() + rect.height() * 0.28);
+    let bot_center = Pos2::new(rect.right() - rect.width() * 0.12, rect.bottom() - rect.height() * 0.10);
+    let r_top = rect.width().max(rect.height()) * 0.54;
+    let r_mid = rect.width().max(rect.height()) * 0.44;
+    let r_bot = rect.width().max(rect.height()) * 0.46;
 
-    let (a1, a2) = if p.is_light { (10, 7) } else { (16, 11) };
+    let (a1, a2, a3) = if p.is_light { (14, 8, 10) } else { (24, 10, 16) };
     paint_radial_glow(painter, top_center, r_top, p.accent, a1);
-    paint_radial_glow(painter, bot_center, r_bot, p.partner, a2);
+    paint_radial_glow(painter, mid_center, r_mid, p.partner, a2);
+    paint_radial_glow(painter, bot_center, r_bot, p.partner, a3);
 }
 
-/// Sleek elevated surface with diffused ambient shadow, quiet hairline rim, and delicate top sheen.
+/// Sleek elevated surface with 3-ring diffused shadow, crisp rim, and delicate top specular shine.
 pub fn draw_glass_panel(
     ui: &mut egui::Ui,
     radius: u8,
@@ -370,18 +378,28 @@ pub fn draw_glass_panel(
     let rounding = CornerRadius::same(radius);
     let fill = if chrome { p.glass_chrome } else { p.glass_fill };
 
-    let mut shapes = Vec::with_capacity(5);
-    let sh = if p.is_light {
-        if chrome { 13 } else { 8 }
+    let mut shapes = Vec::with_capacity(7);
+    let (sh_far, sh_mid, sh_near) = if p.is_light {
+        if chrome { (8, 12, 16) } else { (5, 8, 11) }
     } else if chrome {
-        26
+        (16, 28, 42)
     } else {
-        16
+        (10, 18, 28)
     };
     shapes.push(Shape::rect_filled(
-        rect.expand(3.0).translate(Vec2::new(0.0, 5.0)),
-        CornerRadius::same(radius.saturating_add(3)),
-        Color32::from_rgba_unmultiplied(0, 0, 0, sh),
+        rect.expand(8.0).translate(Vec2::new(0.0, 9.0)),
+        CornerRadius::same(radius.saturating_add(8)),
+        Color32::from_rgba_unmultiplied(0, 0, 0, sh_far),
+    ));
+    shapes.push(Shape::rect_filled(
+        rect.expand(4.0).translate(Vec2::new(0.0, 4.5)),
+        CornerRadius::same(radius.saturating_add(4)),
+        Color32::from_rgba_unmultiplied(0, 0, 0, sh_mid),
+    ));
+    shapes.push(Shape::rect_filled(
+        rect.expand(1.5).translate(Vec2::new(0.0, 1.5)),
+        CornerRadius::same(radius.saturating_add(2)),
+        Color32::from_rgba_unmultiplied(0, 0, 0, sh_near),
     ));
     shapes.push(Shape::rect_filled(rect, rounding, fill));
     shapes.push(Shape::rect_stroke(
@@ -397,7 +415,13 @@ pub fn draw_glass_panel(
         let gx1 = rect.right() - margin;
         let gy = rect.top() + 1.25;
         let gx_peak = gx0 + (gx1 - gx0) * 0.25;
-        let (glint_peak, glint_tail) = if p.is_light { (180, 70) } else { (34, 12) };
+        let (glint_peak, glint_tail) = if p.is_light {
+            (200, 85)
+        } else if chrome {
+            (58, 20)
+        } else {
+            (42, 14)
+        };
         shapes.push(Shape::line_segment(
             [Pos2::new(gx0, gy), Pos2::new(gx_peak, gy)],
             Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, glint_peak)),
@@ -409,6 +433,70 @@ pub fn draw_glass_panel(
     }
 
     ui.painter().set(bg_idx, Shape::Vec(shapes));
+}
+
+/// Compact KPI tile with muted caption, prominent metric, and status dot.
+pub fn stat_tile(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &str,
+    hint: &str,
+    dot_col: Color32,
+    p: Palette,
+) {
+    draw_glass_panel(ui, 14, false, p, Some(Margin::symmetric(16, 14)), |ui| {
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 3.0, dot_col);
+            ui.label(
+                RichText::new(label.to_ascii_uppercase())
+                    .font(semibold_font(10.0))
+                    .color(p.text_tertiary),
+            );
+        });
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(value)
+                .font(semibold_font(17.5))
+                .color(p.text_primary),
+        );
+        ui.add_space(2.0);
+        ui.label(RichText::new(hint).size(11.0).color(p.text_secondary));
+    });
+}
+
+/// Rounded squircle monogram badge for running windows and launcher items.
+pub fn app_monogram_badge(ui: &mut egui::Ui, name: &str, focused: bool, p: Palette) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+    let letter = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .unwrap_or('A');
+    let bg = if focused {
+        with_alpha(p.accent, if p.is_light { 24 } else { 32 })
+    } else {
+        p.control_fill
+    };
+    let border = if focused {
+        with_alpha(p.accent, 140)
+    } else {
+        p.rim_subtle
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(9),
+        bg,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        letter,
+        semibold_font(13.0),
+        if focused { p.accent } else { p.text_primary },
+    );
 }
 
 pub fn hairline_divider(ui: &mut egui::Ui, inset_left: f32, p: Palette) {
@@ -661,56 +749,67 @@ pub fn glass_slider(
     .inner
 }
 
-/// High-contrast solid primary CTA capsule.
-pub fn primary_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
+fn desktop_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    text_col: Color32,
+    fill: Color32,
+    stroke: Stroke,
+    semibold: bool,
+    min_h: f32,
+) -> egui::Response {
+    let text = if semibold {
+        RichText::new(label).font(semibold_font(12.0)).color(text_col)
+    } else {
+        RichText::new(label).size(12.0).color(text_col)
+    };
     ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(semibold_font(12.5))
-                .color(p.on_accent),
-        )
-        .fill(p.accent)
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(16))
-        .min_size(Vec2::new(0.0, 34.0)),
+        egui::Button::new(text)
+            .fill(fill)
+            .stroke(stroke)
+            .corner_radius(CornerRadius::same(10))
+            .min_size(Vec2::new(0.0, min_h)),
     )
 }
 
+/// High-contrast solid primary CTA squircle button.
+pub fn primary_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
+    desktop_button(ui, label, p.on_accent, p.accent, Stroke::NONE, true, 33.0)
+}
+
 pub fn accent_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
-    ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(semibold_font(12.0))
-                .color(p.accent),
-        )
-        .fill(with_alpha(p.accent, if p.is_light { 18 } else { 26 }))
-        .stroke(Stroke::new(1.0, with_alpha(p.accent, 105)))
-        .corner_radius(CornerRadius::same(15))
-        .min_size(Vec2::new(0.0, 30.0)),
+    desktop_button(
+        ui,
+        label,
+        p.accent,
+        with_alpha(p.accent, if p.is_light { 18 } else { 26 }),
+        Stroke::new(1.0, with_alpha(p.accent, 110)),
+        true,
+        30.0,
     )
 }
 
 pub fn subtle_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
-    ui.add(
-        egui::Button::new(RichText::new(label).size(12.0).color(p.text_primary))
-            .fill(p.control_fill)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(15))
-            .min_size(Vec2::new(0.0, 30.0)),
+    desktop_button(
+        ui,
+        label,
+        p.text_primary,
+        p.control_fill,
+        Stroke::new(1.0, p.rim_subtle),
+        false,
+        30.0,
     )
 }
 
 pub fn danger_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
-    ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .font(semibold_font(12.0))
-                .color(p.danger),
-        )
-        .fill(with_alpha(p.danger, 22))
-        .stroke(Stroke::NONE)
-        .corner_radius(CornerRadius::same(15))
-        .min_size(Vec2::new(0.0, 30.0)),
+    desktop_button(
+        ui,
+        label,
+        p.danger,
+        with_alpha(p.danger, 22),
+        Stroke::new(1.0, with_alpha(p.danger, 78)),
+        true,
+        30.0,
     )
 }
 
@@ -719,11 +818,11 @@ pub fn chrome_window_button(
     kind: WindowControlKind,
     p: Palette,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(34.0, 28.0), Sense::click());
     let hov = resp.hovered();
     let bg = if hov {
         if kind == WindowControlKind::Close {
-            with_alpha(p.danger, 36)
+            with_alpha(p.danger, 38)
         } else {
             p.control_hover
         }
@@ -731,7 +830,7 @@ pub fn chrome_window_button(
         Color32::TRANSPARENT
     };
     if bg != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, CornerRadius::same(14), bg);
+        ui.painter().rect_filled(rect, CornerRadius::same(8), bg);
     }
     let fg = if hov && kind == WindowControlKind::Close {
         p.danger

@@ -25,12 +25,12 @@ mod theme;
 use ipc_client::{DashboardBridge, LiveState, WorkerAction};
 use theme::{
     DesktopTheme, NavIcon, Palette, WindowControlKind, accent_pill_button, animated_pill_switch,
-    apply_dark_theme, build_app_icon_rgba, chrome_window_button, danger_pill_button,
-    draw_glass_panel, glass_slider, group_action_row, group_info_row, group_toggle_row,
-    hairline_divider, install_system_fonts, paint_anox_badge, paint_aurora_backdrop,
-    paint_anox_splash_mark, paint_check_icon, paint_nav_icon, paint_speaker_icon,
-    primary_pill_button, render_floating_toast, section_caption, semibold_font,
-    subtle_pill_button, with_alpha,
+    app_monogram_badge, apply_dark_theme, build_app_icon_rgba, chrome_window_button,
+    danger_pill_button, draw_glass_panel, glass_slider, group_action_row, group_info_row,
+    group_toggle_row, hairline_divider, install_system_fonts, paint_anox_badge,
+    paint_anox_splash_mark, paint_aurora_backdrop, paint_check_icon, paint_nav_icon,
+    paint_speaker_icon, primary_pill_button, render_floating_toast, section_caption, semibold_font,
+    stat_tile, subtle_pill_button, with_alpha,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -58,11 +58,22 @@ impl NavSection {
     fn title(self) -> &'static str {
         match self {
             Self::Home => "Home",
-            Self::Overview => "Overview",
+            Self::Overview => "Pairing",
             Self::Media => "Media",
             Self::DisplaysApps => "Displays",
             Self::DevicesInbox => "Devices",
             Self::Settings => "Settings",
+        }
+    }
+
+    fn subtitle(self) -> &'static str {
+        match self {
+            Self::Home => "Live session, now playing & quick controls",
+            Self::Overview => "Instant QR pairing, pair code & endpoints",
+            Self::Media => "SMTC media players & per-app audio mixer",
+            Self::DisplaysApps => "Multi-monitor cursor jump & app launcher",
+            Self::DevicesInbox => "Trusted phones, file inbox & live events",
+            Self::Settings => "Daemon startup, firewall rules & themes",
         }
     }
 
@@ -523,7 +534,7 @@ impl AnoxDashboardApp {
             win_rect.size(),
             Layout::left_to_right(Align::Min),
             |ui| {
-                let rail_rect = Rect::from_min_size(win_rect.min, Vec2::new(208.0, win_rect.height()));
+                let rail_rect = Rect::from_min_size(win_rect.min, Vec2::new(224.0, win_rect.height()));
                 ui.painter().rect_filled(rail_rect, CornerRadius::ZERO, p.rail_bg);
                 ui.painter().line_segment(
                     [
@@ -1038,6 +1049,11 @@ impl AnoxDashboardApp {
             let displays_n = snap.monitors.len();
 
             for sec in NavSection::ALL {
+                if sec == NavSection::Settings {
+                    ui.add_space(6.0);
+                    hairline_divider(ui, 6.0, p);
+                    ui.add_space(8.0);
+                }
                 let active = self.section == sec;
                 let badge = match sec {
                     NavSection::Media if players_n > 0 => Some(format!("{players_n}")),
@@ -1047,26 +1063,44 @@ impl AnoxDashboardApp {
                 };
 
                 let (row_rect, resp) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width(), 36.0),
+                    Vec2::new(ui.available_width(), 38.0),
                     Sense::click(),
                 );
-                let hov = resp.hovered();
+                let hov_t = ui.ctx().animate_bool_with_time(
+                    ui.make_persistent_id(format!("nav-hov-{}", sec.title())),
+                    resp.hovered(),
+                    0.10,
+                );
                 let bg = if active {
                     if p.is_light {
-                        with_alpha(p.accent, 14)
+                        with_alpha(p.accent, 16)
                     } else {
-                        with_alpha(p.accent, 22)
+                        with_alpha(p.accent, 24)
                     }
-                } else if hov {
-                    with_alpha(p.control_fill, 145)
+                } else if hov_t > 0.02 {
+                    with_alpha(p.control_fill, (hov_t * 165.0) as u8)
                 } else {
                     Color32::TRANSPARENT
                 };
                 if bg != Color32::TRANSPARENT {
                     ui.painter().rect_filled(row_rect, CornerRadius::same(10), bg);
+                    if active {
+                        ui.painter().rect_stroke(
+                            row_rect,
+                            CornerRadius::same(10),
+                            Stroke::new(1.0, with_alpha(p.accent, 42)),
+                            StrokeKind::Inside,
+                        );
+                        let indicator = Rect::from_center_size(
+                            Pos2::new(row_rect.left() + 4.5, row_rect.center().y),
+                            Vec2::new(3.0, 18.0),
+                        );
+                        ui.painter()
+                            .rect_filled(indicator, CornerRadius::same(2), p.accent);
+                    }
                 }
 
-                let fg = if active || hov {
+                let fg = if active || resp.hovered() {
                     p.text_primary
                 } else {
                     p.text_secondary
@@ -1074,13 +1108,13 @@ impl AnoxDashboardApp {
                 let icon_col = if active { p.accent } else { p.text_tertiary };
 
                 let icon_rect = Rect::from_center_size(
-                    Pos2::new(row_rect.left() + 18.0, row_rect.center().y),
+                    Pos2::new(row_rect.left() + 20.0, row_rect.center().y),
                     Vec2::splat(15.0),
                 );
                 paint_nav_icon(ui.painter(), icon_rect, sec.icon(), icon_col);
 
                 ui.painter().text(
-                    Pos2::new(row_rect.left() + 36.0, row_rect.center().y),
+                    Pos2::new(row_rect.left() + 40.0, row_rect.center().y),
                     egui::Align2::LEFT_CENTER,
                     sec.title(),
                     if active {
@@ -1092,12 +1126,25 @@ impl AnoxDashboardApp {
                 );
 
                 if let Some(b) = badge {
+                    let pill = Rect::from_center_size(
+                        Pos2::new(row_rect.right() - 18.0, row_rect.center().y),
+                        Vec2::new(22.0, 18.0),
+                    );
+                    ui.painter().rect_filled(
+                        pill,
+                        CornerRadius::same(9),
+                        if active {
+                            with_alpha(p.accent, 34)
+                        } else {
+                            p.control_fill
+                        },
+                    );
                     ui.painter().text(
-                        Pos2::new(row_rect.right() - 12.0, row_rect.center().y),
-                        egui::Align2::RIGHT_CENTER,
+                        pill.center(),
+                        egui::Align2::CENTER_CENTER,
                         b,
-                        FontId::monospace(10.5),
-                        p.text_tertiary,
+                        semibold_font(10.0),
+                        if active { p.accent } else { p.text_secondary },
                     );
                 }
 
@@ -1109,42 +1156,59 @@ impl AnoxDashboardApp {
                 ui.add_space(3.0);
             }
 
-            // Quiet Bottom Footer
-            let spacer = (ui.available_height() - 42.0).max(16.0);
+            // Structured Daemon Footer Card
+            let spacer = (ui.available_height() - 88.0).max(12.0);
             ui.add_space(spacer);
 
-            if !snap.daemon_online {
-                if primary_pill_button(ui, "Start Host", p).clicked() {
-                    self.bridge.send(WorkerAction::StartOrEnsureDaemon);
-                }
-            } else if !self.confirm_quit_daemon {
+            draw_glass_panel(ui, 12, false, p, Some(Margin::same(12)), |ui| {
                 ui.horizontal(|ui| {
-                    if subtle_pill_button(ui, "Refresh", p).clicked() {
-                        self.bridge.send(WorkerAction::RefreshAll);
-                        self.set_notice("Refreshed host & media state", false);
+                    let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                    let dot_c = if snap.daemon_online { p.success } else { p.danger };
+                    ui.painter().circle_filled(dot_r.center(), 3.2, dot_c);
+                    ui.label(
+                        RichText::new(if snap.daemon_online {
+                            "Host Active"
+                        } else {
+                            "Host Offline"
+                        })
+                        .font(semibold_font(11.5))
+                        .color(p.text_primary),
+                    );
+                });
+                ui.add_space(8.0);
+                if !snap.daemon_online {
+                    if primary_pill_button(ui, "Start Host", p).clicked() {
+                        self.bridge.send(WorkerAction::StartOrEnsureDaemon);
                     }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                } else if !self.confirm_quit_daemon {
+                    ui.horizontal(|ui| {
+                        if subtle_pill_button(ui, "Refresh", p).clicked() {
+                            self.bridge.send(WorkerAction::RefreshAll);
+                            self.set_notice("Refreshed host & media state", false);
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if danger_pill_button(ui, "Off", p).clicked() {
+                                self.confirm_quit_daemon = true;
+                            }
+                        });
+                    });
+                } else {
+                    ui.horizontal(|ui| {
                         if danger_pill_button(ui, "Turn Off", p).clicked() {
-                            self.confirm_quit_daemon = true;
+                            self.confirm_quit_daemon = false;
+                            if self.bridge.send_shutdown_sync() {
+                                self.set_notice("Daemon turned off", false);
+                            } else {
+                                self.set_notice("Daemon is already offline", false);
+                            }
+                            self.bridge.send(WorkerAction::RefreshAll);
+                        }
+                        if subtle_pill_button(ui, "Cancel", p).clicked() {
+                            self.confirm_quit_daemon = false;
                         }
                     });
-                });
-            } else {
-                ui.horizontal(|ui| {
-                    if danger_pill_button(ui, "Turn Off Daemon", p).clicked() {
-                        self.confirm_quit_daemon = false;
-                        if self.bridge.send_shutdown_sync() {
-                            self.set_notice("Daemon turned off", false);
-                        } else {
-                            self.set_notice("Daemon is already offline", false);
-                        }
-                        self.bridge.send(WorkerAction::RefreshAll);
-                    }
-                    if subtle_pill_button(ui, "Cancel", p).clicked() {
-                        self.confirm_quit_daemon = false;
-                    }
-                });
-            }
+                }
+            });
         });
     }
 
@@ -1157,11 +1221,19 @@ impl AnoxDashboardApp {
     ) {
         let (title_rect, controls_rect) = ui.horizontal(|ui| {
             let title_rect = ui
-                .label(
-                    RichText::new(self.section.title())
-                        .font(semibold_font(20.0))
-                        .color(p.text_primary),
-                )
+                .vertical(|ui| {
+                    ui.label(
+                        RichText::new(self.section.title())
+                            .font(semibold_font(21.0))
+                            .color(p.text_primary),
+                    );
+                    ui.label(
+                        RichText::new(self.section.subtitle())
+                            .size(11.5)
+                            .color(p.text_secondary),
+                    );
+                })
+                .response
                 .rect;
 
             let controls_rect = ui
@@ -1257,6 +1329,8 @@ impl AnoxDashboardApp {
             self.is_maximized = !self.is_maximized;
             ctx.send_viewport_cmd(ViewportCommand::Maximized(self.is_maximized));
         }
+        ui.add_space(10.0);
+        hairline_divider(ui, 0.0, p);
     }
 
     fn render_home(
@@ -1269,65 +1343,112 @@ impl AnoxDashboardApp {
         let daemon = snap.daemon.as_ref();
         let peer_ip = daemon.and_then(|d| d.connected_peer.as_deref());
 
-        // Hero Welcome & Live Session Card
-        draw_glass_panel(ui, 20, true, p, Some(Margin::same(22)), |ui| {
+        // Hero Welcome & Live Session Card (2 clean rows so actions never collide with text)
+        draw_glass_panel(ui, 18, true, p, Some(Margin::same(22)), |ui| {
             ui.horizontal(|ui| {
-                let (badge_rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-                paint_anox_badge(ui.painter(), badge_rect, 12, p);
+                let (badge_rect, _) = ui.allocate_exact_size(Vec2::splat(50.0), Sense::hover());
+                paint_anox_badge(ui.painter(), badge_rect, 13, p);
                 ui.add_space(14.0);
 
                 ui.vertical(|ui| {
-                    let (headline, accent_col, subline) = match (snap.daemon_online, daemon, peer_ip) {
-                        (true, Some(d), Some(ip)) => (
-                            format!("Connected to {ip}"),
-                            p.success,
-                            format!(
-                                "120 Hz UDP :{} · Host {}:{} · Uptime {}",
-                                d.input_port,
-                                d.lan_ip,
-                                d.control_port,
-                                format_duration(d.uptime_secs)
+                    let (chip_txt, headline, accent_col, subline) =
+                        match (snap.daemon_online, daemon, peer_ip) {
+                            (true, Some(d), Some(ip)) => (
+                                "CONNECTED",
+                                format!("Paired with {ip}"),
+                                p.success,
+                                format!(
+                                    "120 Hz UDP :{} · Host {}:{} · Uptime {}",
+                                    d.input_port,
+                                    d.lan_ip,
+                                    d.control_port,
+                                    format_duration(d.uptime_secs)
+                                ),
                             ),
-                        ),
-                        (true, Some(d), None) => (
-                            "Ready for your phone".to_string(),
-                            p.text_primary,
-                            format!(
-                                "Listening on {}:{} · Pair code {} · {} saved",
-                                d.lan_ip,
-                                d.control_port,
-                                d.pair_code,
-                                d.trusted_ids.len()
+                            (true, Some(d), None) => (
+                                "READY TO PAIR",
+                                "Host listening for Anox".to_string(),
+                                p.text_primary,
+                                format!(
+                                    "Endpoint {}:{} · Pair code {} · {} trusted",
+                                    d.lan_ip,
+                                    d.control_port,
+                                    d.pair_code,
+                                    d.trusted_ids.len()
+                                ),
                             ),
-                        ),
-                        (true, None, _) => (
-                            "Connecting to local daemon…".to_string(),
-                            p.text_primary,
-                            "Reading local host status".to_string(),
-                        ),
-                        (false, _, _) => (
-                            "Background Host Offline".to_string(),
-                            p.danger,
-                            "Start anox-host.exe to accept phone connections and input".to_string(),
-                        ),
-                    };
+                            (true, None, _) => (
+                                "STARTING",
+                                "Connecting to local daemon…".to_string(),
+                                p.text_primary,
+                                "Reading local host status".to_string(),
+                            ),
+                            (false, _, _) => (
+                                "OFFLINE",
+                                "Background Host Offline".to_string(),
+                                p.danger,
+                                "Start anox-host.exe to accept phone connections and input".to_string(),
+                            ),
+                        };
 
+                    ui.horizontal(|ui| {
+                        Frame::NONE
+                            .fill(with_alpha(accent_col, 24))
+                            .stroke(Stroke::new(1.0, with_alpha(accent_col, 85)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(8, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(chip_txt)
+                                        .font(semibold_font(9.5))
+                                        .color(accent_col),
+                                );
+                            });
+                    });
+                    ui.add_space(4.0);
                     ui.label(
                         RichText::new(headline)
-                            .font(semibold_font(17.5))
-                            .color(accent_col),
+                            .font(semibold_font(18.5))
+                            .color(p.text_primary),
                     );
-                    ui.add_space(3.0);
+                    ui.add_space(2.0);
                     ui.label(RichText::new(subline).size(12.0).color(p.text_secondary));
                 });
+            });
 
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if !snap.daemon_online {
-                        if primary_pill_button(ui, "Start Host", p).clicked() {
-                            self.bridge.send(WorkerAction::StartOrEnsureDaemon);
+            ui.add_space(16.0);
+            hairline_divider(ui, 0.0, p);
+            ui.add_space(14.0);
+
+            ui.horizontal_wrapped(|ui| {
+                if !snap.daemon_online {
+                    if primary_pill_button(ui, "Start Host", p).clicked() {
+                        self.bridge.send(WorkerAction::StartOrEnsureDaemon);
+                    }
+                } else {
+                    if primary_pill_button(
+                        ui,
+                        if peer_ip.is_some() { "Pair QR" } else { "Pair Device" },
+                        p,
+                    )
+                    .clicked()
+                    {
+                        self.section = NavSection::Overview;
+                    }
+                    if let Some(ip) = peer_ip {
+                        if danger_pill_button(ui, "Disconnect Phone", p).clicked() {
+                            self.bridge
+                                .send(WorkerAction::DaemonCmd(DaemonCommand::DisconnectPeer));
+                            self.set_notice(format!("Disconnecting {ip}"), false);
                         }
-                    } else {
-                        if danger_pill_button(ui, "Turn Off", p).clicked() {
+                    } else if let Some(d) = daemon
+                        && subtle_pill_button(ui, &format!("Copy {}", d.pair_code), p).clicked()
+                    {
+                        ctx.copy_text(d.pair_code.clone());
+                        self.set_notice("Pair code copied", false);
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if danger_pill_button(ui, "Turn Off Daemon", p).clicked() {
                             if self.bridge.send_shutdown_sync() {
                                 self.set_notice("Daemon turned off", false);
                             } else {
@@ -1335,30 +1456,58 @@ impl AnoxDashboardApp {
                             }
                             self.bridge.send(WorkerAction::RefreshAll);
                         }
-                        if let Some(ip) = peer_ip {
-                            if danger_pill_button(ui, "Disconnect", p).clicked() {
-                                self.bridge
-                                    .send(WorkerAction::DaemonCmd(DaemonCommand::DisconnectPeer));
-                                self.set_notice(format!("Disconnecting {ip}"), false);
-                            }
-                        } else if let Some(d) = daemon
-                            && subtle_pill_button(ui, &format!("Copy {}", d.pair_code), p).clicked()
-                        {
-                            ctx.copy_text(d.pair_code.clone());
-                            self.set_notice("Pair code copied", false);
-                        }
-                        if primary_pill_button(
-                            ui,
-                            if peer_ip.is_some() { "Pair QR" } else { "Pair Device" },
-                            p,
-                        )
-                        .clicked()
-                        {
-                            self.section = NavSection::Overview;
-                        }
-                    }
-                });
+                    });
+                }
             });
+        });
+
+        ui.add_space(14.0);
+
+        // 4-Column Executive KPI Strip
+        ui.columns(4, |cols| {
+            let (sess_val, sess_hint, sess_dot) = match (snap.daemon_online, peer_ip) {
+                (false, _) => ("Offline", "Host stopped", p.danger),
+                (true, Some(ip)) => ("Paired", ip, p.success),
+                (true, None) => ("Listening", "Awaiting phone", p.accent),
+            };
+            stat_tile(&mut cols[0], "Session", sess_val, sess_hint, sess_dot, p);
+
+            let mon_n = snap.monitors.len();
+            stat_tile(
+                &mut cols[1],
+                "Displays",
+                &format!("{mon_n}"),
+                if mon_n == 1 { "Single screen" } else { "Multi-monitor" },
+                if mon_n > 0 { p.accent } else { p.text_tertiary },
+                p,
+            );
+
+            let media_n = snap.media.sessions.len();
+            let playing = snap.media.selected.as_ref().is_some_and(|m| m.playing);
+            stat_tile(
+                &mut cols[2],
+                "Media",
+                if media_n == 0 {
+                    "Idle"
+                } else if playing {
+                    "Playing"
+                } else {
+                    "Paused"
+                },
+                &format!("{media_n} session(s)"),
+                if playing { p.success } else { p.text_tertiary },
+                p,
+            );
+
+            let saved_n = daemon.map(|d| d.trusted_ids.len()).unwrap_or(0);
+            stat_tile(
+                &mut cols[3],
+                "Trusted",
+                &format!("{saved_n}"),
+                "Remembered keys",
+                if saved_n > 0 { p.success } else { p.text_tertiary },
+                p,
+            );
         });
 
         ui.add_space(18.0);
@@ -2335,6 +2484,8 @@ impl AnoxDashboardApp {
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             ui.horizontal(|ui| {
+                                app_monogram_badge(ui, &app.name, app.focused, p);
+                                ui.add_space(10.0);
                                 ui.vertical(|ui| {
                                     ui.horizontal(|ui| {
                                         ui.label(
@@ -2407,6 +2558,9 @@ impl AnoxDashboardApp {
                         Frame::NONE.inner_margin(Margin::symmetric(20, 12)).show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             ui.horizontal(|ui| {
+                                let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                                ui.painter().circle_filled(dot_r.center(), 4.0, p.success);
+                                ui.add_space(6.0);
                                 ui.vertical(|ui| {
                                     ui.label(
                                         RichText::new(format!("Active Session · {peer_ip}"))
@@ -2974,22 +3128,28 @@ fn open_path_in_shell(path: &str) {
 }
 
 fn install_firewall_uac(control_port: u16) -> Result<(), String> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(cur) = std::env::current_exe()
         && let Some(dir) = cur.parent()
     {
-        let host_exe = dir.join("anox-host.exe");
-        if host_exe.exists() {
-            let host_str = host_exe.display().to_string().replace('\'', "''");
-            let ps = format!(
-                "Start-Process -FilePath '{host_str}' -ArgumentList '--install-firewall','--port','{control_port}' -Verb RunAs"
-            );
-            return Command::new("powershell")
-                .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| format!("Could not trigger UAC firewall prompt: {e}"));
-        }
+        candidates.push(dir.join("anox-host.exe"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let local = PathBuf::from(local);
+        candidates.push(local.join("Anox").join("anox-host.exe"));
+        candidates.push(local.join("AnoxRemote").join("bin").join("anox-host.exe"));
+    }
+    if let Some(host_exe) = candidates.into_iter().find(|p| p.is_file()) {
+        let host_str = host_exe.display().to_string().replace('\'', "''");
+        let ps = format!(
+            "Start-Process -FilePath '{host_str}' -ArgumentList '--install-firewall','--port','{control_port}' -Verb RunAs"
+        );
+        return Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("Could not trigger UAC firewall prompt: {e}"));
     }
     Err("Could not locate anox-host.exe for elevated firewall install".into())
 }
