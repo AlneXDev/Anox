@@ -1,0 +1,1106 @@
+//! Minimalist Obsidian / Alabaster / Glass desktop design tokens, native Windows typography,
+//! custom geometric vector icons, diffused ambient shadows, and whisper-quiet controls.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::sync::{Arc, OnceLock};
+
+use eframe::egui::{
+    self, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Layout,
+    Margin, Mesh, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Vec2,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopTheme {
+    Anox,
+    Paper,
+    Forest,
+    Ocean,
+}
+
+impl DesktopTheme {
+    pub const ALL: [Self; 4] = [Self::Anox, Self::Paper, Self::Forest, Self::Ocean];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Anox => "anox",
+            Self::Paper => "paper",
+            Self::Forest => "forest",
+            Self::Ocean => "ocean",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Anox => "Obsidian",
+            Self::Paper => "Alabaster",
+            Self::Forest => "Forest",
+            Self::Ocean => "Cobalt",
+        }
+    }
+
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            Self::Anox => "Pure monochrome silk",
+            Self::Paper => "Warm daylight ink",
+            Self::Forest => "Deep sage canopy",
+            Self::Ocean => "Midnight abyss ice",
+        }
+    }
+
+    pub fn from_id(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "paper" | "alabaster" | "light" => Self::Paper,
+            "forest" => Self::Forest,
+            "ocean" | "cobalt" => Self::Ocean,
+            _ => Self::Anox,
+        }
+    }
+
+    pub fn palette(self) -> Palette {
+        match self {
+            Self::Anox => Palette {
+                is_light: false,
+                ground: Color32::from_rgb(0x08, 0x09, 0x0C),
+                rail_bg: Color32::from_rgba_unmultiplied(0x0C, 0x0D, 0x11, 244),
+                glass_fill: Color32::from_rgba_unmultiplied(0x12, 0x14, 0x19, 224),
+                glass_chrome: Color32::from_rgba_unmultiplied(0x16, 0x19, 0x20, 240),
+                control_fill: Color32::from_rgba_unmultiplied(0x1B, 0x1E, 0x26, 220),
+                control_hover: Color32::from_rgba_unmultiplied(0x25, 0x29, 0x33, 240),
+                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 14),
+                rim_subtle: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 22),
+                accent: Color32::from_rgb(0xF2, 0xF4, 0xF7),
+                on_accent: Color32::from_rgb(0x0A, 0x0B, 0x0E),
+                partner: Color32::from_rgb(0x7B, 0x86, 0x99),
+                success: Color32::from_rgb(0x34, 0xD3, 0x99),
+                danger: Color32::from_rgb(0xF8, 0x71, 0x71),
+                text_primary: Color32::from_rgb(0xF5, 0xF6, 0xF8),
+                text_secondary: Color32::from_rgb(0x98, 0x9F, 0xAB),
+                text_tertiary: Color32::from_rgb(0x5E, 0x65, 0x72),
+            },
+            Self::Paper => Palette {
+                is_light: true,
+                ground: Color32::from_rgb(0xF4, 0xF5, 0xF7),
+                rail_bg: Color32::from_rgba_unmultiplied(0xEE, 0xF0, 0xF3, 246),
+                glass_fill: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 242),
+                glass_chrome: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 250),
+                control_fill: Color32::from_rgba_unmultiplied(0xE8, 0xEB, 0xEF, 220),
+                control_hover: Color32::from_rgba_unmultiplied(0xDD, 0xE2, 0xE8, 240),
+                hairline: Color32::from_rgba_unmultiplied(0x0B, 0x0E, 0x14, 18),
+                rim_subtle: Color32::from_rgba_unmultiplied(0x0B, 0x0E, 0x14, 24),
+                accent: Color32::from_rgb(0x11, 0x14, 0x18),
+                on_accent: Color32::from_rgb(0xF8, 0xF9, 0xFA),
+                partner: Color32::from_rgb(0x6C, 0x74, 0x82),
+                success: Color32::from_rgb(0x12, 0x9A, 0x67),
+                danger: Color32::from_rgb(0xD9, 0x3D, 0x4C),
+                text_primary: Color32::from_rgb(0x11, 0x14, 0x18),
+                text_secondary: Color32::from_rgb(0x58, 0x60, 0x6D),
+                text_tertiary: Color32::from_rgb(0x88, 0x90, 0x9D),
+            },
+            Self::Forest => Palette {
+                is_light: false,
+                ground: Color32::from_rgb(0x06, 0x0C, 0x09),
+                rail_bg: Color32::from_rgba_unmultiplied(0x0A, 0x14, 0x0F, 240),
+                glass_fill: Color32::from_rgba_unmultiplied(0x0E, 0x1B, 0x14, 222),
+                glass_chrome: Color32::from_rgba_unmultiplied(0x12, 0x22, 0x1A, 238),
+                control_fill: Color32::from_rgba_unmultiplied(0x16, 0x28, 0x1F, 220),
+                control_hover: Color32::from_rgba_unmultiplied(0x1F, 0x36, 0x2A, 238),
+                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 15),
+                rim_subtle: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 22),
+                accent: Color32::from_rgb(0x34, 0xD3, 0x87),
+                on_accent: Color32::from_rgb(0x05, 0x14, 0x0C),
+                partner: Color32::from_rgb(0x1B, 0x9C, 0x62),
+                success: Color32::from_rgb(0x34, 0xD3, 0x99),
+                danger: Color32::from_rgb(0xF8, 0x71, 0x71),
+                text_primary: Color32::from_rgb(0xF2, 0xF6, 0xF4),
+                text_secondary: Color32::from_rgb(0x98, 0xAC, 0xA2),
+                text_tertiary: Color32::from_rgb(0x5E, 0x72, 0x68),
+            },
+            Self::Ocean => Palette {
+                is_light: false,
+                ground: Color32::from_rgb(0x06, 0x0B, 0x13),
+                rail_bg: Color32::from_rgba_unmultiplied(0x0A, 0x12, 0x1D, 240),
+                glass_fill: Color32::from_rgba_unmultiplied(0x0E, 0x19, 0x28, 222),
+                glass_chrome: Color32::from_rgba_unmultiplied(0x13, 0x21, 0x33, 238),
+                control_fill: Color32::from_rgba_unmultiplied(0x17, 0x28, 0x3D, 220),
+                control_hover: Color32::from_rgba_unmultiplied(0x1F, 0x34, 0x4E, 238),
+                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 15),
+                rim_subtle: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 22),
+                accent: Color32::from_rgb(0x52, 0xB8, 0xFF),
+                on_accent: Color32::from_rgb(0x06, 0x13, 0x20),
+                partner: Color32::from_rgb(0x2E, 0xD4, 0xC6),
+                success: Color32::from_rgb(0x34, 0xD3, 0x99),
+                danger: Color32::from_rgb(0xF8, 0x71, 0x71),
+                text_primary: Color32::from_rgb(0xF0, 0xF5, 0xFA),
+                text_secondary: Color32::from_rgb(0x94, 0xA8, 0xBE),
+                text_tertiary: Color32::from_rgb(0x5E, 0x72, 0x89),
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub is_light: bool,
+    pub ground: Color32,
+    pub rail_bg: Color32,
+    pub glass_fill: Color32,
+    pub glass_chrome: Color32,
+    pub control_fill: Color32,
+    pub control_hover: Color32,
+    pub hairline: Color32,
+    pub rim_subtle: Color32,
+    pub accent: Color32,
+    pub on_accent: Color32,
+    pub partner: Color32,
+    pub success: Color32,
+    pub danger: Color32,
+    pub text_primary: Color32,
+    pub text_secondary: Color32,
+    pub text_tertiary: Color32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavIcon {
+    Overview,
+    Media,
+    Displays,
+    Devices,
+    Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowControlKind {
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
+}
+
+pub fn with_alpha(col: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), alpha)
+}
+
+/// Loads native Windows Segoe UI Variable / Semibold & Consolas fonts into `egui`.
+pub fn install_system_fonts(ctx: &egui::Context) {
+    let mut defs = FontDefinitions::default();
+    let fonts_dir = std::env::var_os("SystemRoot")
+        .map(|r| std::path::PathBuf::from(r).join("Fonts"))
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows\Fonts"));
+
+    let prop_bytes = fs::read(fonts_dir.join("SegUIVar.ttf"))
+        .or_else(|_| fs::read(fonts_dir.join("segoeui.ttf")))
+        .ok();
+    if let Some(bytes) = prop_bytes {
+        defs.font_data.insert(
+            "win_ui".to_owned(),
+            Arc::new(FontData::from_owned(bytes)),
+        );
+        if let Some(list) = defs.families.get_mut(&FontFamily::Proportional) {
+            list.insert(0, "win_ui".to_owned());
+        }
+    }
+
+    let mut sb_list = Vec::new();
+    if let Ok(sb) = fs::read(fonts_dir.join("seguisb.ttf")) {
+        defs.font_data.insert(
+            "win_ui_semibold".to_owned(),
+            Arc::new(FontData::from_owned(sb)),
+        );
+        sb_list.push("win_ui_semibold".to_owned());
+    }
+    if let Some(prop) = defs.families.get(&FontFamily::Proportional) {
+        for f in prop {
+            if f != "win_ui_semibold" {
+                sb_list.push(f.clone());
+            }
+        }
+    }
+    defs.families
+        .insert(FontFamily::Name("semibold".into()), sb_list);
+
+    if let Ok(mono) = fs::read(fonts_dir.join("consola.ttf")) {
+        defs.font_data.insert(
+            "win_mono".to_owned(),
+            Arc::new(FontData::from_owned(mono)),
+        );
+        if let Some(list) = defs.families.get_mut(&FontFamily::Monospace) {
+            list.insert(0, "win_mono".to_owned());
+        }
+    }
+
+    ctx.set_fonts(defs);
+
+    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+    style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+    style.spacing.button_padding = Vec2::new(14.0, 6.0);
+    style.spacing.scroll.floating = false;
+    style.spacing.scroll.bar_width = 6.0;
+    style.spacing.scroll.bar_inner_margin = 10.0;
+    style.spacing.scroll.bar_outer_margin = 2.0;
+    style.spacing.scroll.handle_min_length = 28.0;
+    style.visuals.text_cursor.stroke = Stroke::new(1.5, Color32::WHITE);
+    style.text_styles = BTreeMap::from([
+        (egui::TextStyle::Small, egui::FontId::proportional(11.0)),
+        (egui::TextStyle::Body, egui::FontId::proportional(13.0)),
+        (egui::TextStyle::Button, egui::FontId::proportional(12.5)),
+        (egui::TextStyle::Heading, egui::FontId::proportional(20.0)),
+        (egui::TextStyle::Monospace, egui::FontId::monospace(12.5)),
+    ]);
+    ctx.set_style_of(egui::Theme::Dark, style.clone());
+    ctx.set_style_of(egui::Theme::Light, style);
+}
+
+pub fn semibold_font(size: f32) -> egui::FontId {
+    egui::FontId::new(size, FontFamily::Name("semibold".into()))
+}
+
+pub fn apply_dark_theme(ctx: &egui::Context, p: Palette) {
+    let mut visuals = if p.is_light {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
+    visuals.panel_fill = p.ground;
+    visuals.window_fill = p.glass_fill;
+    visuals.extreme_bg_color = p.ground;
+    visuals.faint_bg_color = p.control_fill;
+    visuals.text_cursor.stroke = Stroke::new(1.5, p.text_primary);
+    visuals.widgets.noninteractive.bg_fill = Color32::TRANSPARENT;
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_secondary);
+    visuals.widgets.inactive.bg_fill = p.control_fill;
+    visuals.widgets.inactive.weak_bg_fill = p.control_fill;
+    visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text_primary);
+    visuals.widgets.hovered.bg_fill = p.control_hover;
+    visuals.widgets.hovered.weak_bg_fill = p.control_hover;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, p.rim_subtle);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, p.text_primary);
+    visuals.widgets.active.bg_fill = with_alpha(p.accent, 36);
+    visuals.widgets.active.weak_bg_fill = with_alpha(p.accent, 36);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0, p.text_primary);
+    visuals.selection.bg_fill = with_alpha(p.accent, 48);
+    visuals.selection.stroke = Stroke::new(1.0, p.accent);
+    ctx.set_visuals(visuals);
+}
+
+fn unit_circle_24() -> &'static [(f32, f32); 24] {
+    static CIRCLE: OnceLock<[(f32, f32); 24]> = OnceLock::new();
+    CIRCLE.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let angle = (i as f32) * std::f32::consts::TAU / 24.0;
+            (angle.cos(), angle.sin())
+        })
+    })
+}
+
+fn paint_radial_glow(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    color: Color32,
+    peak_alpha: u8,
+) {
+    if peak_alpha == 0 {
+        return;
+    }
+    const SEGS: usize = 24;
+    const RINGS: [(f32, f32); 2] = [(0.42, 0.36), (1.0, 0.0)];
+    let unit = unit_circle_24();
+
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(center, with_alpha(color, peak_alpha));
+
+    for (r_frac, a_frac) in RINGS {
+        let r = radius * r_frac;
+        let col = with_alpha(color, ((peak_alpha as f32) * a_frac) as u8);
+        for &(cx, cy) in unit {
+            mesh.colored_vertex(center + Vec2::new(cx * r, cy * r), col);
+        }
+    }
+
+    for i in 0..SEGS {
+        let next = (i + 1) % SEGS;
+        mesh.add_triangle(0, 1 + i as u32, 1 + next as u32);
+    }
+    let base_a = 1;
+    let base_b = 1 + SEGS;
+    for i in 0..SEGS {
+        let next = (i + 1) % SEGS;
+        let a0 = (base_a + i) as u32;
+        let a1 = (base_a + next) as u32;
+        let b0 = (base_b + i) as u32;
+        let b1 = (base_b + next) as u32;
+        mesh.add_triangle(a0, b0, b1);
+        mesh.add_triangle(a0, b1, a1);
+    }
+
+    painter.add(Shape::mesh(mesh));
+}
+
+pub fn paint_aurora_backdrop(painter: &egui::Painter, rect: Rect, p: Palette) {
+    let top_center = Pos2::new(rect.left() + rect.width() * 0.28, rect.top() + rect.height() * 0.06);
+    let bot_center = Pos2::new(rect.right() - rect.width() * 0.14, rect.bottom() - rect.height() * 0.12);
+    let r_top = rect.width().max(rect.height()) * 0.50;
+    let r_bot = rect.width().max(rect.height()) * 0.42;
+
+    let (a1, a2) = if p.is_light { (10, 7) } else { (16, 11) };
+    paint_radial_glow(painter, top_center, r_top, p.accent, a1);
+    paint_radial_glow(painter, bot_center, r_bot, p.partner, a2);
+}
+
+/// Sleek elevated surface with diffused ambient shadow, quiet hairline rim, and delicate top sheen.
+pub fn draw_glass_panel(
+    ui: &mut egui::Ui,
+    radius: u8,
+    chrome: bool,
+    p: Palette,
+    custom_margin: Option<Margin>,
+    content: impl FnOnce(&mut egui::Ui),
+) {
+    let bg_idx = ui.painter().add(Shape::Noop);
+    let resp = Frame::NONE
+        .inner_margin(custom_margin.unwrap_or_else(|| Margin::same(20)))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            content(ui);
+        });
+    let rect = resp.response.rect;
+    let rounding = CornerRadius::same(radius);
+    let fill = if chrome { p.glass_chrome } else { p.glass_fill };
+
+    let mut shapes = Vec::with_capacity(5);
+    let sh = if p.is_light {
+        if chrome { 13 } else { 8 }
+    } else if chrome {
+        26
+    } else {
+        16
+    };
+    shapes.push(Shape::rect_filled(
+        rect.expand(3.0).translate(Vec2::new(0.0, 5.0)),
+        CornerRadius::same(radius.saturating_add(3)),
+        Color32::from_rgba_unmultiplied(0, 0, 0, sh),
+    ));
+    shapes.push(Shape::rect_filled(rect, rounding, fill));
+    shapes.push(Shape::rect_stroke(
+        rect,
+        rounding,
+        Stroke::new(1.0, p.rim_subtle),
+        StrokeKind::Inside,
+    ));
+
+    let margin = (radius as f32) + 8.0;
+    if rect.width() > margin * 2.5 {
+        let gx0 = rect.left() + margin;
+        let gx1 = rect.right() - margin;
+        let gy = rect.top() + 1.25;
+        let gx_peak = gx0 + (gx1 - gx0) * 0.25;
+        let (glint_peak, glint_tail) = if p.is_light { (180, 70) } else { (34, 12) };
+        shapes.push(Shape::line_segment(
+            [Pos2::new(gx0, gy), Pos2::new(gx_peak, gy)],
+            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, glint_peak)),
+        ));
+        shapes.push(Shape::line_segment(
+            [Pos2::new(gx_peak, gy), Pos2::new(gx1, gy)],
+            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, glint_tail)),
+        ));
+    }
+
+    ui.painter().set(bg_idx, Shape::Vec(shapes));
+}
+
+pub fn hairline_divider(ui: &mut egui::Ui, inset_left: f32, p: Palette) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
+    ui.painter().line_segment(
+        [
+            Pos2::new(rect.left() + inset_left, rect.center().y),
+            Pos2::new(rect.right(), rect.center().y),
+        ],
+        Stroke::new(1.0, p.hairline),
+    );
+}
+
+pub fn section_caption(ui: &mut egui::Ui, title: &str, right_hint: Option<&str>, p: Palette) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(title)
+                .font(semibold_font(12.5))
+                .color(p.text_secondary),
+        );
+        if let Some(hint) = right_hint {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(
+                    RichText::new(hint)
+                        .font(semibold_font(11.5))
+                        .color(p.text_tertiary),
+                );
+            });
+        }
+    });
+}
+
+pub fn group_info_row(ui: &mut egui::Ui, title: &str, subtitle: &str, badge: &str, p: Palette) {
+    Frame::NONE
+        .inner_margin(Margin::symmetric(20, 12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(title)
+                            .font(semibold_font(13.5))
+                            .color(p.text_primary),
+                    );
+                    if !subtitle.is_empty() {
+                        ui.label(RichText::new(subtitle).size(11.5).color(p.text_secondary));
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(badge)
+                            .size(12.0)
+                            .color(p.text_secondary)
+                            .monospace(),
+                    );
+                });
+            });
+        });
+}
+
+pub fn group_action_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    subtitle: &str,
+    action_label: &str,
+    p: Palette,
+    on_click: impl FnOnce(),
+) {
+    Frame::NONE
+        .inner_margin(Margin::symmetric(20, 12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(title)
+                            .font(semibold_font(13.5))
+                            .color(p.text_primary),
+                    );
+                    if !subtitle.is_empty() {
+                        ui.label(RichText::new(subtitle).size(11.5).color(p.text_secondary));
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if subtle_pill_button(ui, action_label, p).clicked() {
+                        on_click();
+                    }
+                });
+            });
+        });
+}
+
+pub fn group_toggle_row(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    title: &str,
+    subtitle: &str,
+    checked: bool,
+    p: Palette,
+) -> bool {
+    let mut toggled = false;
+    Frame::NONE
+        .inner_margin(Margin::symmetric(20, 12))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(title)
+                            .font(semibold_font(13.5))
+                            .color(p.text_primary),
+                    );
+                    if !subtitle.is_empty() {
+                        ui.label(RichText::new(subtitle).size(11.5).color(p.text_secondary));
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if animated_pill_switch(ui, id_salt, checked, p).clicked() {
+                        toggled = true;
+                    }
+                });
+            });
+        });
+    toggled
+}
+
+pub fn animated_pill_switch(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    checked: bool,
+    p: Palette,
+) -> egui::Response {
+    let desired = Vec2::new(42.0, 24.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    let anim = ui
+        .ctx()
+        .animate_bool_with_time(ui.make_persistent_id(id_salt), checked, 0.16);
+
+    let on_track = if p.is_light {
+        p.accent
+    } else {
+        Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 54)
+    };
+    let track_fill = Color32::from_rgba_unmultiplied(
+        ((1.0 - anim) * (p.control_fill.r() as f32) + anim * (on_track.r() as f32)) as u8,
+        ((1.0 - anim) * (p.control_fill.g() as f32) + anim * (on_track.g() as f32)) as u8,
+        ((1.0 - anim) * (p.control_fill.b() as f32) + anim * (on_track.b() as f32)) as u8,
+        238,
+    );
+    let track_stroke = if checked {
+        with_alpha(p.accent, 145)
+    } else {
+        p.rim_subtle
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(12),
+        track_fill,
+        Stroke::new(1.0, track_stroke),
+        StrokeKind::Inside,
+    );
+
+    let thumb_r = if resp.hovered() { 8.8 } else { 8.2 };
+    let cx = egui::lerp((rect.left() + 12.0)..=(rect.right() - 12.0), anim);
+    let thumb_col = if checked {
+        if p.is_light { p.on_accent } else { p.accent }
+    } else {
+        p.text_secondary
+    };
+    ui.painter()
+        .circle_filled(Pos2::new(cx, rect.center().y), thumb_r, thumb_col);
+    resp
+}
+
+/// Custom sleek rounded glass slider with luminous accent progress fill & animated thumb.
+pub fn glass_slider(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    value: &mut f32,
+    width: f32,
+    muted: bool,
+    p: Palette,
+) -> egui::Response {
+    ui.push_id(id_salt, |ui| {
+        let initial = *value;
+        let height = 22.0;
+        let (rect, mut resp) =
+            ui.allocate_exact_size(Vec2::new(width.max(60.0), height), Sense::click_and_drag());
+        let track_pad = 7.0;
+        let x0 = rect.left() + track_pad;
+        let x1 = (rect.right() - track_pad).max(x0 + 1.0);
+
+        if (resp.dragged() || resp.clicked() || resp.drag_stopped())
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let next = ((pos.x - x0) / (x1 - x0)).clamp(0.0, 1.0);
+            if (next - initial).abs() > 1e-4 {
+                *value = next;
+                resp.mark_changed();
+            }
+        }
+
+        let frac = value.clamp(0.0, 1.0);
+        let cy = rect.center().y;
+        let track_rect = Rect::from_min_max(Pos2::new(x0, cy - 2.5), Pos2::new(x1, cy + 2.5));
+        ui.painter()
+            .rect_filled(track_rect, CornerRadius::same(3), p.control_fill);
+
+        let thumb_x = egui::lerp(x0..=x1, frac);
+        let active_col = if muted { p.text_tertiary } else { p.accent };
+        if thumb_x > x0 + 2.0 {
+            let fill_rect =
+                Rect::from_min_max(Pos2::new(x0, cy - 2.5), Pos2::new(thumb_x, cy + 2.5));
+            ui.painter().rect_filled(
+                fill_rect,
+                CornerRadius::same(3),
+                with_alpha(active_col, if muted { 120 } else { 225 }),
+            );
+        }
+
+        let active_t = ui.ctx().animate_bool_with_time(
+            ui.make_persistent_id("hov"),
+            resp.hovered() || resp.dragged(),
+            0.12,
+        );
+        if active_t > 0.02 {
+            ui.painter().circle_filled(
+                Pos2::new(thumb_x, cy),
+                6.5 + active_t * 5.0,
+                with_alpha(active_col, (active_t * 42.0) as u8),
+            );
+        }
+        let thumb_r = 5.6 + active_t * 1.4;
+        let thumb_fill = if p.is_light {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(0xF6, 0xF8, 0xFA)
+        };
+        ui.painter()
+            .circle_filled(Pos2::new(thumb_x, cy), thumb_r, thumb_fill);
+        ui.painter().circle_stroke(
+            Pos2::new(thumb_x, cy),
+            thumb_r,
+            Stroke::new(1.2, with_alpha(active_col, 200)),
+        );
+
+        resp
+    })
+    .inner
+}
+
+/// High-contrast solid primary CTA capsule.
+pub fn primary_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            RichText::new(label)
+                .font(semibold_font(12.5))
+                .color(p.on_accent),
+        )
+        .fill(p.accent)
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(16))
+        .min_size(Vec2::new(0.0, 34.0)),
+    )
+}
+
+pub fn accent_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            RichText::new(label)
+                .font(semibold_font(12.0))
+                .color(p.accent),
+        )
+        .fill(with_alpha(p.accent, if p.is_light { 18 } else { 26 }))
+        .stroke(Stroke::new(1.0, with_alpha(p.accent, 105)))
+        .corner_radius(CornerRadius::same(15))
+        .min_size(Vec2::new(0.0, 30.0)),
+    )
+}
+
+pub fn subtle_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).size(12.0).color(p.text_primary))
+            .fill(p.control_fill)
+            .stroke(Stroke::NONE)
+            .corner_radius(CornerRadius::same(15))
+            .min_size(Vec2::new(0.0, 30.0)),
+    )
+}
+
+pub fn danger_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            RichText::new(label)
+                .font(semibold_font(12.0))
+                .color(p.danger),
+        )
+        .fill(with_alpha(p.danger, 22))
+        .stroke(Stroke::NONE)
+        .corner_radius(CornerRadius::same(15))
+        .min_size(Vec2::new(0.0, 30.0)),
+    )
+}
+
+pub fn chrome_window_button(
+    ui: &mut egui::Ui,
+    kind: WindowControlKind,
+    p: Palette,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+    let hov = resp.hovered();
+    let bg = if hov {
+        if kind == WindowControlKind::Close {
+            with_alpha(p.danger, 36)
+        } else {
+            p.control_hover
+        }
+    } else {
+        Color32::TRANSPARENT
+    };
+    if bg != Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, CornerRadius::same(14), bg);
+    }
+    let fg = if hov && kind == WindowControlKind::Close {
+        p.danger
+    } else if hov {
+        p.text_primary
+    } else {
+        p.text_secondary
+    };
+    let s = Stroke::new(1.35, fg);
+    let c = rect.center();
+    match kind {
+        WindowControlKind::Minimize => {
+            ui.painter()
+                .line_segment([Pos2::new(c.x - 4.5, c.y), Pos2::new(c.x + 4.5, c.y)], s);
+        }
+        WindowControlKind::Maximize => {
+            ui.painter().rect_stroke(
+                Rect::from_center_size(c, Vec2::splat(8.5)),
+                CornerRadius::same(1),
+                s,
+                StrokeKind::Middle,
+            );
+        }
+        WindowControlKind::Restore => {
+            let front = Rect::from_center_size(c + Vec2::new(-1.2, 1.2), Vec2::splat(7.0));
+            ui.painter()
+                .rect_stroke(front, CornerRadius::same(1), s, StrokeKind::Middle);
+            ui.painter().line_segment(
+                [Pos2::new(front.left() + 2.0, front.top() - 2.2), Pos2::new(front.right() + 2.2, front.top() - 2.2)],
+                s,
+            );
+            ui.painter().line_segment(
+                [Pos2::new(front.right() + 2.2, front.top() - 2.2), Pos2::new(front.right() + 2.2, front.bottom() - 2.0)],
+                s,
+            );
+        }
+        WindowControlKind::Close => {
+            ui.painter().line_segment(
+                [Pos2::new(c.x - 4.0, c.y - 4.0), Pos2::new(c.x + 4.0, c.y + 4.0)],
+                s,
+            );
+            ui.painter().line_segment(
+                [Pos2::new(c.x + 4.0, c.y - 4.0), Pos2::new(c.x - 4.0, c.y + 4.0)],
+                s,
+            );
+        }
+    }
+    resp
+}
+
+pub fn paint_check_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let p = |u: f32, v: f32| Pos2::new(rect.left() + rect.width() * u, rect.top() + rect.height() * v);
+    let s = Stroke::new(1.8, color);
+    painter.line_segment([p(0.22, 0.54), p(0.43, 0.74)], s);
+    painter.line_segment([p(0.43, 0.74), p(0.80, 0.30)], s);
+}
+
+/// Crisp 16x16 geometric vector icons drawn with `Painter`.
+pub fn paint_nav_icon(painter: &egui::Painter, rect: Rect, icon: NavIcon, color: Color32) {
+    let c = rect.center();
+    let s = Stroke::new(1.45, color);
+    match icon {
+        NavIcon::Overview => {
+            let d = 4.4;
+            let sz = Vec2::splat(3.6);
+            for (dx, dy) in [(-d, -d), (d - 3.6, -d), (-d, d - 3.6), (d - 3.6, d - 3.6)] {
+                painter.rect_stroke(
+                    Rect::from_min_size(c + Vec2::new(dx, dy), sz),
+                    CornerRadius::same(1),
+                    s,
+                    StrokeKind::Middle,
+                );
+            }
+        }
+        NavIcon::Media => {
+            for (dx, half_h) in [(-4.2, 2.5), (-1.4, 5.2), (1.4, 3.6), (4.2, 4.6)] {
+                painter.line_segment(
+                    [Pos2::new(c.x + dx, c.y - half_h), Pos2::new(c.x + dx, c.y + half_h)],
+                    Stroke::new(1.65, color),
+                );
+            }
+        }
+        NavIcon::Displays => {
+            let mon = Rect::from_center_size(c + Vec2::new(0.0, -1.2), Vec2::new(12.0, 8.2));
+            painter.rect_stroke(mon, CornerRadius::same(2), s, StrokeKind::Middle);
+            painter.line_segment(
+                [Pos2::new(c.x - 3.2, c.y + 5.2), Pos2::new(c.x + 3.2, c.y + 5.2)],
+                s,
+            );
+            painter.line_segment(
+                [Pos2::new(c.x, mon.bottom()), Pos2::new(c.x, c.y + 5.2)],
+                s,
+            );
+        }
+        NavIcon::Devices => {
+            let phone = Rect::from_center_size(c, Vec2::new(8.2, 12.6));
+            painter.rect_stroke(phone, CornerRadius::same(2), s, StrokeKind::Middle);
+            painter.circle_filled(Pos2::new(c.x, phone.bottom() - 2.2), 0.9, color);
+        }
+        NavIcon::Settings => {
+            for (dy, knob_x) in [(-3.4, -2.0), (0.2, 2.4), (3.8, -1.0)] {
+                painter.line_segment(
+                    [Pos2::new(c.x - 5.5, c.y + dy), Pos2::new(c.x + 5.5, c.y + dy)],
+                    Stroke::new(1.3, with_alpha(color, 180)),
+                );
+                painter.circle_filled(Pos2::new(c.x + knob_x, c.y + dy), 1.9, color);
+            }
+        }
+    }
+}
+
+pub fn paint_speaker_icon(painter: &egui::Painter, rect: Rect, muted: bool, color: Color32) {
+    let c = rect.center();
+    let s = Stroke::new(1.4, color);
+    painter.line_segment([Pos2::new(c.x - 5.0, c.y - 2.0), Pos2::new(c.x - 2.5, c.y - 2.0)], s);
+    painter.line_segment([Pos2::new(c.x - 2.5, c.y - 2.0), Pos2::new(c.x + 1.0, c.y - 4.8)], s);
+    painter.line_segment([Pos2::new(c.x + 1.0, c.y - 4.8), Pos2::new(c.x + 1.0, c.y + 4.8)], s);
+    painter.line_segment([Pos2::new(c.x + 1.0, c.y + 4.8), Pos2::new(c.x - 2.5, c.y + 2.0)], s);
+    painter.line_segment([Pos2::new(c.x - 2.5, c.y + 2.0), Pos2::new(c.x - 5.0, c.y + 2.0)], s);
+    painter.line_segment([Pos2::new(c.x - 5.0, c.y + 2.0), Pos2::new(c.x - 5.0, c.y - 2.0)], s);
+    if muted {
+        painter.line_segment([Pos2::new(c.x + 3.0, c.y - 2.5), Pos2::new(c.x + 6.5, c.y + 2.5)], s);
+        painter.line_segment([Pos2::new(c.x + 6.5, c.y - 2.5), Pos2::new(c.x + 3.0, c.y + 2.5)], s);
+    } else {
+        painter.line_segment([Pos2::new(c.x + 3.4, c.y - 2.4), Pos2::new(c.x + 3.4, c.y + 2.4)], s);
+        painter.line_segment([Pos2::new(c.x + 5.6, c.y - 4.0), Pos2::new(c.x + 5.6, c.y + 4.0)], s);
+    }
+}
+
+pub fn render_floating_toast(
+    ui: &mut egui::Ui,
+    win_rect: Rect,
+    p: Palette,
+    message: &str,
+    is_error: bool,
+) {
+    let accent = if is_error { p.danger } else { p.accent };
+    let est_w = ((message.len() as f32) * 6.8 + 48.0).clamp(170.0, 440.0);
+    let toast_rect = Rect::from_center_size(
+        Pos2::new(win_rect.center().x, win_rect.bottom() - 36.0),
+        Vec2::new(est_w, 34.0),
+    );
+    ui.painter().rect_filled(
+        toast_rect.expand(4.0).translate(Vec2::new(0.0, 6.0)),
+        CornerRadius::same(21),
+        Color32::from_rgba_unmultiplied(0, 0, 0, if p.is_light { 24 } else { 85 }),
+    );
+    ui.painter().rect(
+        toast_rect,
+        CornerRadius::same(17),
+        p.glass_chrome,
+        Stroke::new(1.0, p.rim_subtle),
+        StrokeKind::Inside,
+    );
+    ui.painter().circle_filled(
+        Pos2::new(toast_rect.left() + 17.0, toast_rect.center().y),
+        3.2,
+        accent,
+    );
+    ui.painter().text(
+        Pos2::new(toast_rect.left() + 28.0, toast_rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        message,
+        semibold_font(12.0),
+        p.text_primary,
+    );
+}
+
+/// Draws the minimal Obsidian-and-Pewter folded Anox emblem on a crisp silk-white badge.
+pub fn paint_anox_badge(painter: &egui::Painter, rect: Rect, corner_radius: u8, p: Palette) {
+    painter.rect_filled(
+        rect.expand(2.0).translate(Vec2::new(0.0, 2.0)),
+        CornerRadius::same(corner_radius.saturating_add(2)),
+        Color32::from_rgba_unmultiplied(0, 0, 0, 24),
+    );
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(corner_radius),
+        Color32::from_rgb(0xF5, 0xF6, 0xF8),
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(corner_radius),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 20)),
+        StrokeKind::Inside,
+    );
+    paint_anox_logo(painter, rect.shrink(rect.width() * 0.11), p);
+}
+
+/// Cached 4×4-supersampled alpha masks for the folded Anox emblem so both the badge and
+/// animated splash render with crisp bilinear-filtered curves instead of raw 4-vertex meshes.
+#[derive(Clone)]
+struct AnoxMarkTextures {
+    arm: egui::TextureHandle,
+    wing: egui::TextureHandle,
+}
+
+fn ensure_mark_textures(ctx: &egui::Context) -> AnoxMarkTextures {
+    let id = egui::Id::unique("anox_mark_ssaa_textures_v1");
+    if let Some(cached) = ctx.data(|d| d.get_temp::<AnoxMarkTextures>(id)) {
+        return cached;
+    }
+
+    const MASK_SIZE: usize = 256;
+    let (arm_rgba, wing_rgba) = anox_platform::build_anox_mark_masks_rgba(MASK_SIZE as u32);
+    let arm_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &arm_rgba);
+    let wing_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &wing_rgba);
+    let arm = ctx.load_texture("anox-mark-arm", arm_img, egui::TextureOptions::LINEAR);
+    let wing = ctx.load_texture("anox-mark-wing", wing_img, egui::TextureOptions::LINEAR);
+    let bundle = AnoxMarkTextures { arm, wing };
+    ctx.data_mut(|d| d.insert_temp(id, bundle.clone()));
+    bundle
+}
+
+fn push_textured_gradient_quad(
+    painter: &egui::Painter,
+    tex_id: egui::TextureId,
+    rect: Rect,
+    tl: Color32,
+    tr: Color32,
+    br: Color32,
+    bl: Color32,
+) {
+    let mut mesh = Mesh::with_texture(tex_id);
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: rect.left_top(),
+        uv: Pos2::new(0.0, 0.0),
+        color: tl,
+    });
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: rect.right_top(),
+        uv: Pos2::new(1.0, 0.0),
+        color: tr,
+    });
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: rect.right_bottom(),
+        uv: Pos2::new(1.0, 1.0),
+        color: br,
+    });
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: rect.left_bottom(),
+        uv: Pos2::new(0.0, 1.0),
+        color: bl,
+    });
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
+}
+
+/// Draws the minimal Obsidian-and-Pewter folded Anox emblem inside `rect`.
+pub fn paint_anox_logo(painter: &egui::Painter, rect: Rect, _p: Palette) {
+    let tex = ensure_mark_textures(painter.ctx());
+    push_textured_gradient_quad(
+        painter,
+        tex.arm.id(),
+        rect,
+        Color32::from_rgb(0x09, 0x0B, 0x0E),
+        Color32::from_rgb(0x10, 0x14, 0x1B),
+        Color32::from_rgb(0x1D, 0x22, 0x2B),
+        Color32::from_rgb(0x25, 0x2B, 0x35),
+    );
+    push_textured_gradient_quad(
+        painter,
+        tex.wing.id(),
+        rect,
+        Color32::from_rgb(0x63, 0x6B, 0x78),
+        Color32::from_rgb(0x70, 0x78, 0x86),
+        Color32::from_rgb(0x96, 0x9E, 0xAB),
+        Color32::from_rgb(0x82, 0x8A, 0x97),
+    );
+}
+
+/// Animated, box-free floating Anox emblem for the startup frosted-glass splash overlay.
+pub fn paint_anox_splash_mark(
+    painter: &egui::Painter,
+    rect: Rect,
+    ribbon_t: f32,
+    wing_t: f32,
+    glint_x: f32,
+    alpha_mul: f32,
+    p: Palette,
+) {
+    let tex = ensure_mark_textures(painter.ctx());
+    let mul_alpha = |col: Color32, extra: f32| -> Color32 {
+        let a = ((col.a() as f32) * alpha_mul * extra).clamp(0.0, 255.0) as u8;
+        Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), a)
+    };
+
+    if ribbon_t > 0.01 {
+        let clip_top = rect.top() + rect.height() * (0.80 * (1.0 - ribbon_t));
+        let clip = Rect::from_min_max(Pos2::new(rect.left(), clip_top), rect.max);
+        let shift_y = (1.0 - ribbon_t) * 8.0;
+        let r_rect = rect.translate(Vec2::new(0.0, shift_y));
+
+        let top_c = mul_alpha(p.text_primary, ribbon_t);
+        let bot_c = mul_alpha(p.text_secondary, ribbon_t);
+        let mid_c = mul_alpha(
+            Color32::from_rgb(
+                ((p.text_primary.r() as u16 + p.text_secondary.r() as u16) / 2) as u8,
+                ((p.text_primary.g() as u16 + p.text_secondary.g() as u16) / 2) as u8,
+                ((p.text_primary.b() as u16 + p.text_secondary.b() as u16) / 2) as u8,
+            ),
+            ribbon_t,
+        );
+
+        let clipped = painter.with_clip_rect(clip);
+        push_textured_gradient_quad(
+            &clipped,
+            tex.arm.id(),
+            r_rect,
+            top_c,
+            top_c,
+            mid_c,
+            bot_c,
+        );
+
+        // Feathered specular sheen swept strictly inside the antialiased primary arm mask
+        if (-0.35..=1.35).contains(&glint_x) {
+            let gleam_half_u = 0.14_f32;
+            let u0 = (glint_x - gleam_half_u).clamp(0.0, 1.0);
+            let u1 = glint_x.clamp(0.0, 1.0);
+            let u2 = (glint_x + gleam_half_u).clamp(0.0, 1.0);
+            if u2 > u0 + 0.005 {
+                let gleam_c = Color32::from_rgba_unmultiplied(
+                    255,
+                    255,
+                    255,
+                    (alpha_mul * 135.0).clamp(0.0, 255.0) as u8,
+                );
+                let x = |u: f32| r_rect.left() + r_rect.width() * u;
+                let mut gleam_mesh = Mesh::with_texture(tex.arm.id());
+                for (idx, (u, col)) in [
+                    (u0, Color32::TRANSPARENT),
+                    (u1, gleam_c),
+                    (u2, Color32::TRANSPARENT),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let px = x(u);
+                    gleam_mesh.vertices.push(egui::epaint::Vertex {
+                        pos: Pos2::new(px, r_rect.top()),
+                        uv: Pos2::new(u, 0.0),
+                        color: col,
+                    });
+                    gleam_mesh.vertices.push(egui::epaint::Vertex {
+                        pos: Pos2::new(px, r_rect.bottom()),
+                        uv: Pos2::new(u, 1.0),
+                        color: col,
+                    });
+                    if idx < 2 {
+                        let base = (idx * 2) as u32;
+                        gleam_mesh.add_triangle(base, base + 2, base + 3);
+                        gleam_mesh.add_triangle(base, base + 3, base + 1);
+                    }
+                }
+                clipped.add(Shape::mesh(gleam_mesh));
+            }
+        }
+    }
+
+    if wing_t > 0.01 {
+        let shift = (1.0 - wing_t) * 6.0;
+        let w_rect = rect.translate(Vec2::new(-shift, -shift));
+        let w0 = mul_alpha(p.text_secondary, wing_t * 0.92);
+        let w1 = mul_alpha(p.accent, wing_t * 0.72);
+        push_textured_gradient_quad(painter, tex.wing.id(), w_rect, w0, w1, w0, w0);
+    }
+}
+
+pub fn build_app_icon_rgba() -> Vec<u8> {
+    anox_platform::build_anox_icon_rgba(32)
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window chrome matches the Compose surface so there is no flash on cold start. -->
+    <style name="Theme.Anox" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/anox_bg_base</item>
+        <item name="android:statusBarColor">@color/anox_bg_base</item>
+        <item name="android:navigationBarColor">@color/anox_bg_base</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.Anox.Launch" parent="Theme.Anox">
+        <item name="android:windowBackground">@color/anox_bg_base</item>
+    </style>
+</resources>

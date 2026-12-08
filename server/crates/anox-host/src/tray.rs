@@ -1,0 +1,148 @@
+//! Lightweight Win32 system-tray host without any GUI framework or GPU context.
+//!
+//! Keeps idle background memory minimal; clicking the tray icon or selecting
+//! "Open Control Center" launches or focuses the sibling `anox-app.exe` desktop UI.
+
+use std::net::SocketAddr;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use tokio::sync::Notify;
+use tracing::{info, warn};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+use crate::session::HostState;
+
+pub const APP_WINDOW_PREFIX: &str = "Anox · Control Center";
+
+pub struct HostUiInfo {
+    pub state: Arc<HostState>,
+    pub control_addr: SocketAddr,
+    pub lan_ip: String,
+    pub shutdown: Arc<Notify>,
+    pub shutdown_flag: Arc<AtomicBool>,
+}
+
+static LAST_LAUNCH: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+pub fn launch_dashboard_app() {
+    if anox_platform::apps::focus_window_by_prefix(APP_WINDOW_PREFIX) {
+        return;
+    }
+
+    // Prevent rapid double-click / click+double-click races while the window initializes.
+    let gate = LAST_LAUNCH.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = gate.lock() {
+        if guard.is_some_and(|t| t.elapsed() < Duration::from_millis(1400)) {
+            return;
+        }
+        *guard = Some(Instant::now());
+    }
+
+    let Ok(cur_exe) = std::env::current_exe() else {
+        warn!("could not resolve current_exe to launch anox-app");
+        return;
+    };
+    let Some(dir) = cur_exe.parent() else {
+        return;
+    };
+    let app_exe = dir.join("anox-app.exe");
+    if !app_exe.exists() {
+        warn!(path = %app_exe.display(), "anox-app.exe not found beside anox-host.exe");
+        return;
+    }
+
+    match Command::new(&app_exe).spawn() {
+        Ok(_) => info!(path = %app_exe.display(), "launched anox-app Control Center"),
+        Err(err) => warn!(%err, "failed to launch anox-app Control Center"),
+    }
+}
+
+pub fn run_lightweight_tray(info: HostUiInfo) -> Result<()> {
+    let icon_rgba = anox_platform::build_anox_icon_rgba(32);
+    let tray_icon = Icon::from_rgba(icon_rgba, 32, 32)
+        .map_err(|e| anyhow::anyhow!("creating tray icon: {e}"))?;
+
+    let menu_open = MenuItem::new("Open Control Center", true, None);
+    let menu_copy = MenuItem::new(
+        format!("Copy Pair Code ({})", info.state.pair_code),
+        true,
+        None,
+    );
+    let menu_panic = MenuItem::new("Release Stuck Keys", true, None);
+    let menu_quit = MenuItem::new("Quit Daemon", true, None);
+
+    let open_id = menu_open.id().clone();
+    let copy_id = menu_copy.id().clone();
+    let panic_id = menu_panic.id().clone();
+    let quit_id = menu_quit.id().clone();
+
+    let menu = Menu::new();
+    let _ = menu.append(&menu_open);
+    let _ = menu.append(&menu_copy);
+    let _ = menu.append(&menu_panic);
+    let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&menu_quit);
+
+    let _tray = TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
+        .with_tooltip(format!(
+            "Anox — {}:{} ({})",
+            info.lan_ip,
+            info.control_addr.port(),
+            info.state.pair_code
+        ))
+        .with_icon(tray_icon)
+        .build()
+        .map_err(|e| anyhow::anyhow!("building Win32 tray icon: {e}"))?;
+
+    let tray_rx = TrayIconEvent::receiver();
+    let menu_rx = MenuEvent::receiver();
+
+    while !info.shutdown_flag.load(Ordering::Acquire) {
+        if !anox_platform::apps::pump_messages_once() {
+            break;
+        }
+
+        while let Ok(ev) = tray_rx.try_recv() {
+            match ev {
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+                | TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } => launch_dashboard_app(),
+                _ => {}
+            }
+        }
+
+        while let Ok(ev) = menu_rx.try_recv() {
+            if ev.id == open_id {
+                launch_dashboard_app();
+            } else if ev.id == copy_id {
+                let _ = anox_platform::clipboard::set_text(&info.state.pair_code);
+                info!("pair code copied from tray menu");
+            } else if ev.id == panic_id {
+                anox_platform::input::release_stuck_keys();
+                info.state.push_event("action", "Released held keys via tray");
+            } else if ev.id == quit_id {
+                info.shutdown_flag.store(true, Ordering::Release);
+                break;
+            }
+        }
+
+        std::thread::sleep(Duration::from_millis(45));
+    }
+
+    info.shutdown_flag.store(true, Ordering::Release);
+    info.shutdown.notify_waiters();
+    Ok(())
+}

@@ -1,0 +1,18 @@
+# Rust build output
+/server/target/
+
+# Gradle / Android
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.kotlin/
+
+# IDE
+/.idea/
+*.iml
+/.vscode/
+
+# OS
+.DS_Store
+Thumbs.db

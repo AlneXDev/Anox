@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Primary Obsidian left leg + rounded apex (optically balanced in 66dp safe zone) -->
+    <path
+        android:pathData="M 35.1,70.6 L 51.0,35.9 Q 54.0,30.7 57.0,35.9 L 63.8,50.7 Q 64.8,52.9 62.4,54.0 L 55.1,47.7 Q 53.6,46.5 52.4,49.0 L 44.0,70.6 Q 43.3,73.2 39.6,73.2 Q 34.4,73.2 35.1,70.6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="31"
+                android:endX="39"
+                android:endY="73"
+                android:startColor="#090B0E"
+                android:endColor="#222730" />
+        </aapt:attr>
+    </path>
+
+    <!-- Cool metallic pewter right wing -->
+    <path
+        android:pathData="M 59.8,59.3 L 65.4,56.4 Q 67.2,55.5 68.2,58.1 L 72.9,70.6 Q 73.6,73.2 68.4,73.2 L 64.5,73.2 Q 63.2,73.2 62.4,70.6 L 59.0,61.8 Q 58.1,60.2 59.8,59.3 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="59"
+                android:startY="56"
+                android:endX="72"
+                android:endY="73"
+                android:startColor="#5E6572"
+                android:endColor="#949CA9" />
+        </aapt:attr>
+    </path>
+</vector>

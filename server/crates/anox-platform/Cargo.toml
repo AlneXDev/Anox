@@ -1,0 +1,13 @@
+[package]
+name = "anox-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+windows.workspace = true
+tracing.workspace = true
+image.workspace = true
+base64.workspace = true
+anox-input = { path = "../anox-input" }
