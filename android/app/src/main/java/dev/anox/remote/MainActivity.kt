@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var appSettings by remember { mutableStateOf(AppSettings.load(prefs)) }
+            var orientationOverride by remember { mutableStateOf<Int?>(null) }
             hardwareVolumeEnabled = appSettings.hardwareVolumeButtons
             client.autoReconnect = appSettings.autoReconnect
 
@@ -57,8 +58,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(appSettings.lockPortrait) {
-                requestedOrientation = if (appSettings.lockPortrait) {
+            LaunchedEffect(appSettings.lockPortrait, orientationOverride) {
+                requestedOrientation = orientationOverride ?: if (appSettings.lockPortrait) {
                     ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 } else {
                     ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
                                 appSettings = next
                                 next.save(prefs)
                             },
+                            onOrientationOverride = { orientationOverride = it },
                         )
                     }
                     if (showSplash) {

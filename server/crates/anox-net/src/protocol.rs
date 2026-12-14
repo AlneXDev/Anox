@@ -67,6 +67,33 @@ pub enum ZoomMode {
     CtrlWheel,
 }
 
+/// How the host maps virtual controller state onto Windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GamepadMode {
+    /// Use virtual Xbox 360 (ViGEmBus) when available, otherwise `WasdMouse`.
+    #[default]
+    Auto,
+    /// Require virtual Xbox 360 (ViGEmBus) controller.
+    XInput,
+    /// Map sticks/triggers/buttons to WASD + mouse look + FPS/action keys (zero driver).
+    WasdMouse,
+    /// Map sticks/buttons to Arrow keys + Space/Z/X/C/Esc (zero driver).
+    Arrows,
+}
+
+fn default_screen_max_width() -> u32 {
+    960
+}
+
+fn default_screen_quality() -> u8 {
+    68
+}
+
+fn default_screen_fps() -> u8 {
+    16
+}
+
 /// Lifecycle phase of a pinch-zoom gesture on the control plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -252,6 +279,36 @@ pub enum ClientFrame {
         id: String,
     },
     ClipboardFilesRequest,
+    GamepadState {
+        #[serde(default)]
+        mode: GamepadMode,
+        buttons: u16,
+        lx: f32,
+        ly: f32,
+        rx: f32,
+        ry: f32,
+        lt: f32,
+        rt: f32,
+    },
+    GamepadRelease,
+    ScreenStreamStart {
+        #[serde(default)]
+        monitor_index: usize,
+        #[serde(default = "default_screen_max_width")]
+        max_width: u32,
+        #[serde(default = "default_screen_quality")]
+        quality: u8,
+        #[serde(default = "default_screen_fps")]
+        fps: u8,
+    },
+    ScreenStreamStop,
+    ScreenTouch {
+        #[serde(default)]
+        monitor_index: usize,
+        norm_x: f32,
+        norm_y: f32,
+        action: String,
+    },
 }
 
 /// Frames the host sends back.
@@ -265,6 +322,8 @@ pub enum ServerFrame {
         monitors: usize,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         monitor_list: Vec<MonitorSpec>,
+        #[serde(default)]
+        vigem_available: bool,
     },
     Pong {
         ts_us: u64,
@@ -287,6 +346,8 @@ pub enum ServerFrame {
         mac_address: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         monitor_list: Vec<MonitorSpec>,
+        #[serde(default)]
+        vigem_available: bool,
     },
     PairError {
         message: String,
@@ -361,6 +422,13 @@ pub enum ServerFrame {
         ok: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
+    },
+    ScreenFrame {
+        monitor_index: usize,
+        width: u32,
+        height: u32,
+        seq: u64,
+        jpeg_b64: String,
     },
     Error {
         message: String,
@@ -806,5 +874,51 @@ mod tests {
             } if sessions.is_empty()
         ));
         assert_eq!(BT_SERVICE_UUID.len(), 36);
+    }
+
+    #[test]
+    fn gamepad_and_screen_frames_round_trip() {
+        let pad = ClientFrame::GamepadState {
+            mode: GamepadMode::Auto,
+            buttons: 0x1001,
+            lx: 0.5,
+            ly: -0.75,
+            rx: 0.1,
+            ry: 0.0,
+            lt: 0.0,
+            rt: 0.9,
+        };
+        let pad_json = serde_json::to_string(&pad).unwrap();
+        assert!(pad_json.contains("\"type\":\"gamepad_state\""));
+        let pad_back: ClientFrame = serde_json::from_str(&pad_json).unwrap();
+        assert!(matches!(
+            pad_back,
+            ClientFrame::GamepadState {
+                buttons: 0x1001,
+                ..
+            }
+        ));
+
+        let start =
+            serde_json::from_str::<ClientFrame>(r#"{"type":"screen_stream_start"}"#).unwrap();
+        assert!(matches!(
+            start,
+            ClientFrame::ScreenStreamStart {
+                monitor_index: 0,
+                max_width: 960,
+                quality: 68,
+                fps: 16,
+            }
+        ));
+
+        let frame = ServerFrame::ScreenFrame {
+            monitor_index: 1,
+            width: 960,
+            height: 540,
+            seq: 42,
+            jpeg_b64: "abc".into(),
+        };
+        let fjson = serde_json::to_string(&frame).unwrap();
+        assert!(fjson.contains("\"type\":\"screen_frame\""));
     }
 }

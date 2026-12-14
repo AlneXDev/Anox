@@ -15,7 +15,7 @@ import dev.anox.remote.ui.theme.UiDensity
 
 data class AppSettings(
     val keepScreenOn: Boolean = false,
-    val lockPortrait: Boolean = true,
+    val lockPortrait: Boolean = false,
     val autoReconnect: Boolean = true,
     val autoConnectOnLaunch: Boolean = true,
     val wifiOnlyPower: Boolean = true,
@@ -72,6 +72,7 @@ data class AppSettings(
     companion object {
         private const val PREF_KEEP_SCREEN = "app.keep_screen_on"
         private const val PREF_LOCK_PORTRAIT = "app.lock_portrait"
+        private const val PREF_ORIENTATION_MIGRATED = "app.orientation_v2"
         private const val PREF_AUTO_RECONNECT = "app.auto_reconnect"
         private const val PREF_AUTO_CONNECT_LAUNCH = "app.auto_connect_launch"
         private const val PREF_WIFI_POWER = "app.wifi_only_power"
@@ -105,9 +106,15 @@ data class AppSettings(
             } else {
                 MotionLevel.Full
             }
+            if (!prefs.getBoolean(PREF_ORIENTATION_MIGRATED, false)) {
+                prefs.edit()
+                    .putBoolean(PREF_ORIENTATION_MIGRATED, true)
+                    .putBoolean(PREF_LOCK_PORTRAIT, false)
+                    .apply()
+            }
             return AppSettings(
                 keepScreenOn = prefs.getBoolean(PREF_KEEP_SCREEN, false),
-                lockPortrait = prefs.getBoolean(PREF_LOCK_PORTRAIT, true),
+                lockPortrait = prefs.getBoolean(PREF_LOCK_PORTRAIT, false),
                 autoReconnect = prefs.getBoolean(PREF_AUTO_RECONNECT, true),
                 autoConnectOnLaunch = prefs.getBoolean(PREF_AUTO_CONNECT_LAUNCH, true),
                 wifiOnlyPower = prefs.getBoolean(PREF_WIFI_POWER, true),

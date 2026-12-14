@@ -10,9 +10,11 @@ pub mod apps;
 pub mod audio;
 pub mod clipboard;
 pub mod foreground;
+pub mod gamepad;
 pub mod input;
 pub mod media;
 pub mod power;
+pub mod screen;
 
 use std::fmt;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -20,8 +22,19 @@ use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
 };
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::BOOL;
+
+/// Opts the current process into Per-Monitor V2 DPI awareness so monitor capture and
+/// cursor coordinates stay native 1:1 physical pixels regardless of Windows display scaling.
+pub fn enable_per_monitor_dpi() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+}
 
 /// One physical or virtual display.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -22,10 +22,11 @@ use clap::Parser;
 use anox_input::InputEvent;
 use anox_net::discovery::MdnsAdvertiser;
 use anox_net::protocol::{
-    self, AppEntrySpec, AudioSessionSpec, ClientFrame, MediaSessionSpec, MonitorSpec, ServerFrame,
-    ZoomMode, ZoomPhase,
+    self, AppEntrySpec, AudioSessionSpec, ClientFrame, GamepadMode, MediaSessionSpec, MonitorSpec,
+    ServerFrame, ZoomMode, ZoomPhase,
 };
 use anox_net::{ControlServer, DEFAULT_PORT};
+use anox_platform::gamepad::{GamepadEngine, GamepadProfile, PadInput, is_vigem_available};
 use anox_platform::input::{
     Injector, KeyInjector, ZoomInjector, ZoomMode as PlatformZoomMode,
     ZoomPhase as PlatformZoomPhase, cursor_position, set_cursor_position,
@@ -92,6 +93,7 @@ struct Args {
 }
 
 fn main() -> Result<ExitCode> {
+    anox_platform::enable_per_monitor_dpi();
     let args = Args::parse();
 
     tracing_subscriber::fmt()
@@ -501,6 +503,93 @@ where
     // gesture so a future press/release keyboard can release everything on disconnect.
     let mut keyboard = KeyInjector::new();
     let mut zoom = ZoomInjector::new();
+    let mut gamepad = GamepadEngine::new();
+    let mut touch_injector = Injector::new();
+    let mut touch_monitors = anox_platform::monitors();
+    let mut cam_interval = tokio::time::interval(Duration::from_millis(16));
+    cam_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut gamepad_cam_active = false;
+
+    let screen_state = Arc::new((
+        std::sync::Mutex::new(ScreenStreamCfg::default()),
+        std::sync::Condvar::new(),
+    ));
+    let (screen_tx, mut screen_rx) =
+        mpsc::channel::<(anox_platform::screen::CapturedScreen, u32)>(2);
+    let screen_state_bg = Arc::clone(&screen_state);
+    let screen_thread = std::thread::Builder::new()
+        .name("anox-screen".into())
+        .spawn(move || {
+            let (cfg_lock, cvar) = &*screen_state_bg;
+            let mut capturer: Option<anox_platform::screen::ScreenCapturer> = None;
+            let mut seq: u32 = 0;
+            loop {
+                let frame_start = std::time::Instant::now();
+                let cfg = {
+                    let mut guard = match cfg_lock.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    while !guard.active && !guard.stop {
+                        capturer = None;
+                        guard = match cvar.wait(guard) {
+                            Ok(g) => g,
+                            Err(_) => return,
+                        };
+                    }
+                    if guard.stop {
+                        break;
+                    }
+                    *guard
+                };
+
+                // Backpressure: wait briefly only if pipeline is full
+                let Ok(permit) = screen_tx.try_reserve() else {
+                    std::thread::sleep(Duration::from_millis(4));
+                    continue;
+                };
+
+                if capturer.is_none() {
+                    match anox_platform::screen::ScreenCapturer::new() {
+                        Ok(c) => capturer = Some(c),
+                        Err(err) => {
+                            drop(permit);
+                            debug!(%err, "screen capturer init failed");
+                            std::thread::sleep(Duration::from_millis(200));
+                            continue;
+                        }
+                    }
+                }
+
+                let cap_res = capturer.as_mut().and_then(|c| {
+                    c.capture_if_changed(cfg.monitor_index, cfg.max_width, cfg.quality, cfg.revision)
+                        .ok()
+                        .flatten()
+                });
+
+                if let Some(frame) = cap_res {
+                    seq = seq.wrapping_add(1);
+                    permit.send((frame, seq));
+                } else {
+                    drop(permit);
+                }
+
+                let frame_budget =
+                    Duration::from_millis((1000 / u64::from(cfg.fps.clamp(4, 60))).max(16));
+                if let Some(remaining) = frame_budget.checked_sub(frame_start.elapsed())
+                    && !remaining.is_zero()
+                    && let Ok(guard) = cfg_lock.lock()
+                    && guard.active
+                    && !guard.stop
+                    && guard.revision == cfg.revision
+                {
+                    let _ = cvar.wait_timeout(guard, remaining);
+                }
+            }
+        })
+        .ok();
+    let mut screen_packet_buf: Vec<u8> = Vec::with_capacity(128 * 1024);
+
     let mut peer_guard = PeerGuard {
         state: Arc::clone(&state),
         session_gen: 0,
@@ -517,6 +606,28 @@ where
 
     loop {
         tokio::select! {
+            _ = cam_interval.tick(), if gamepad_cam_active => {
+                gamepad.tick_camera();
+            }
+
+            Some((frame, seq)) = screen_rx.recv() => {
+                // Binary 0x02 ScreenFrame: zero Base64 / zero JSON allocation overhead
+                let body_len = 10 + frame.jpeg.len();
+                if let Ok(len_u32) = u32::try_from(body_len) {
+                    screen_packet_buf.clear();
+                    screen_packet_buf.reserve(4 + body_len);
+                    screen_packet_buf.extend_from_slice(&len_u32.to_be_bytes());
+                    screen_packet_buf.push(0x02);
+                    screen_packet_buf.push((frame.monitor_index.min(255)) as u8);
+                    screen_packet_buf.extend_from_slice(&(frame.width.min(u16::MAX as u32) as u16).to_be_bytes());
+                    screen_packet_buf.extend_from_slice(&(frame.height.min(u16::MAX as u32) as u16).to_be_bytes());
+                    screen_packet_buf.extend_from_slice(&seq.to_be_bytes());
+                    screen_packet_buf.extend_from_slice(&frame.jpeg);
+                    writer.write_all(&screen_packet_buf).await?;
+                    writer.flush().await?;
+                }
+            }
+
             frame = frames_rx.recv() => {
                 // `None` from the channel, or the sentinel after EOF, ends the session.
                 let Some(Some(frame)) = frame else {
@@ -539,6 +650,7 @@ where
                             protocol: protocol::PROTOCOL_VERSION,
                             monitors,
                             monitor_list: (*monitor_list).clone(),
+                            vigem_available: is_vigem_available(),
                         })
                     }
                     ClientFrame::PairRequest {
@@ -569,6 +681,7 @@ where
                                 trust_token: grant.trust_token,
                                 mac_address: mac_address.clone(),
                                 monitor_list: (*monitor_list).clone(),
+                                vigem_available: is_vigem_available(),
                             })
                         }
                         Err(message) => {
@@ -1098,6 +1211,87 @@ where
                         }
                         None
                     }
+                    ClientFrame::GamepadState {
+                        mode,
+                        buttons,
+                        lx,
+                        ly,
+                        rx,
+                        ry,
+                        lt,
+                        rt,
+                    } => {
+                        let profile = match mode {
+                            GamepadMode::Auto => GamepadProfile::Auto,
+                            GamepadMode::XInput => GamepadProfile::XInput,
+                            GamepadMode::WasdMouse => GamepadProfile::WasdMouse,
+                            GamepadMode::Arrows => GamepadProfile::Arrows,
+                        };
+                        gamepad.apply(PadInput {
+                            profile: Some(profile),
+                            buttons,
+                            lx,
+                            ly,
+                            rx,
+                            ry,
+                            lt,
+                            rt,
+                        });
+                        let uses_mouse_cam = matches!(profile, GamepadProfile::WasdMouse)
+                            || (matches!(profile, GamepadProfile::Auto) && !is_vigem_available());
+                        gamepad_cam_active = uses_mouse_cam && (rx.abs() > 0.12 || ry.abs() > 0.12);
+                        None
+                    }
+                    ClientFrame::GamepadRelease => {
+                        gamepad.release_all();
+                        gamepad_cam_active = false;
+                        None
+                    }
+                    ClientFrame::ScreenStreamStart {
+                        monitor_index,
+                        max_width,
+                        quality,
+                        fps,
+                    } => {
+                        touch_monitors = anox_platform::monitors();
+                        if let Ok(mut cfg) = screen_state.0.lock() {
+                            cfg.active = true;
+                            cfg.monitor_index = monitor_index;
+                            cfg.max_width = max_width.clamp(480, 1920);
+                            cfg.quality = quality.clamp(35, 92);
+                            cfg.fps = fps.clamp(4, 60);
+                            cfg.revision = cfg.revision.wrapping_add(1);
+                        }
+                        screen_state.1.notify_all();
+                        None
+                    }
+                    ClientFrame::ScreenStreamStop => {
+                        if let Ok(mut cfg) = screen_state.0.lock() {
+                            cfg.active = false;
+                        }
+                        while screen_rx.try_recv().is_ok() {}
+                        screen_state.1.notify_all();
+                        None
+                    }
+                    ClientFrame::ScreenTouch {
+                        monitor_index,
+                        norm_x,
+                        norm_y,
+                        action,
+                    } => {
+                        if action != "move" || touch_monitors.is_empty() {
+                            touch_monitors = anox_platform::monitors();
+                        }
+                        anox_platform::screen::apply_screen_touch_with_monitors(
+                            &mut touch_injector,
+                            &touch_monitors,
+                            monitor_index,
+                            norm_x,
+                            norm_y,
+                            &action,
+                        );
+                        None
+                    }
                 };
 
                 if let Some(reply) = reply {
@@ -1155,10 +1349,48 @@ where
         }
     }
 
+    if let Ok(mut cfg) = screen_state.0.lock() {
+        cfg.active = false;
+        cfg.stop = true;
+    }
+    screen_state.1.notify_all();
+    drop(screen_rx);
+    if let Some(handle) = screen_thread {
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = handle.join();
+        })
+        .await;
+    }
     reader_task.abort();
+    gamepad.release_all();
     zoom.release_all();
     debug!(%peer, "client disconnected");
     Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct ScreenStreamCfg {
+    active: bool,
+    stop: bool,
+    monitor_index: usize,
+    max_width: u32,
+    quality: u8,
+    fps: u8,
+    revision: u64,
+}
+
+impl Default for ScreenStreamCfg {
+    fn default() -> Self {
+        Self {
+            active: false,
+            stop: false,
+            monitor_index: 0,
+            max_width: 960,
+            quality: 68,
+            fps: 16,
+            revision: 0,
+        }
+    }
 }
 
 /// Proves `SendInput` reaches the desktop on this machine, then puts the cursor back.

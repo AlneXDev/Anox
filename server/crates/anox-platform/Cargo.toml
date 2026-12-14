@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 windows.workspace = true
-tracing.workspace = true
 image.workspace = true
 base64.workspace = true
+vigem-client.workspace = true
 anox-input = { path = "../anox-input" }

@@ -169,6 +169,22 @@ class AnoxClient {
     private val _fileTransfers = MutableStateFlow<List<FileTransferProgress>>(emptyList())
     val fileTransfers: StateFlow<List<FileTransferProgress>> = _fileTransfers.asStateFlow()
 
+    data class ScreenFrameData(
+        val monitorIndex: Int,
+        val width: Int,
+        val height: Int,
+        val seq: Long,
+        val jpegBytes: ByteArray,
+        val offset: Int = 0,
+        val length: Int = jpegBytes.size,
+    )
+
+    private val _vigemAvailable = MutableStateFlow(false)
+    val vigemAvailable: StateFlow<Boolean> = _vigemAvailable.asStateFlow()
+
+    private val _screenFrame = MutableStateFlow<ScreenFrameData?>(null)
+    val screenFrame: StateFlow<ScreenFrameData?> = _screenFrame.asStateFlow()
+
     private data class IncomingFileSink(
         val id: String,
         val name: String,
@@ -763,6 +779,67 @@ class AnoxClient {
         enqueueControl(JSONObject().put("type", "power_action").put("action", action))
     }
 
+    fun sendGamepadState(
+        mode: String,
+        buttons: Int,
+        lx: Float,
+        ly: Float,
+        rx: Float,
+        ry: Float,
+        lt: Float,
+        rt: Float,
+    ) {
+        if (!running) return
+        enqueueControl(
+            JSONObject()
+                .put("type", "gamepad_state")
+                .put("mode", mode)
+                .put("buttons", buttons)
+                .put("lx", lx.coerceIn(-1f, 1f).toDouble())
+                .put("ly", ly.coerceIn(-1f, 1f).toDouble())
+                .put("rx", rx.coerceIn(-1f, 1f).toDouble())
+                .put("ry", ry.coerceIn(-1f, 1f).toDouble())
+                .put("lt", lt.coerceIn(0f, 1f).toDouble())
+                .put("rt", rt.coerceIn(0f, 1f).toDouble()),
+        )
+    }
+
+    fun releaseGamepad() {
+        enqueueControl(JSONObject().put("type", "gamepad_release"))
+    }
+
+    fun startScreenStream(
+        monitorIndex: Int = 0,
+        maxWidth: Int = 1280,
+        quality: Int = 78,
+        fps: Int = 30,
+    ) {
+        enqueueControl(
+            JSONObject()
+                .put("type", "screen_stream_start")
+                .put("monitor_index", monitorIndex.coerceAtLeast(0))
+                .put("max_width", maxWidth.coerceIn(480, 1920))
+                .put("quality", quality.coerceIn(35, 92))
+                .put("fps", fps.coerceIn(4, 60)),
+        )
+    }
+
+    fun stopScreenStream() {
+        enqueueControl(JSONObject().put("type", "screen_stream_stop"))
+    }
+
+    fun sendScreenTouch(monitorIndex: Int, normX: Float, normY: Float, action: String) {
+        if (!running) return
+        enqueueControl(
+            JSONObject()
+                .put("type", "screen_touch")
+                .put("monitor_index", monitorIndex.coerceAtLeast(0))
+                .put("norm_x", normX.coerceIn(0f, 1f).toDouble())
+                .put("norm_y", normY.coerceIn(0f, 1f).toDouble())
+                .put("action", action),
+        )
+    }
+
     private fun enqueueControl(frame: JSONObject) {
         if (!running) return
         control.add(frame)
@@ -874,6 +951,7 @@ class AnoxClient {
                         val hostName = reply.optString("host_name", params.host)
                         val token = if (reply.isNull("trust_token")) null else reply.optString("trust_token")
                         val mac = if (reply.isNull("mac_address")) null else reply.optString("mac_address")
+                        _vigemAvailable.value = reply.optBoolean("vigem_available", false)
                         if (token != null) {
                             lastParams = params.copy(
                                 trustToken = token,
@@ -1035,7 +1113,27 @@ class AnoxClient {
         thread(name = "anox-reader") {
             try {
                 while (running && sessionId.get() == generation) {
-                    val frame = readFrame(input)
+                    val body = readRawBody(input)
+                    if (body.size > 10 && body[0] == 0x02.toByte()) {
+                        val monIdx = body[1].toInt() and 0xFF
+                        val w = ((body[2].toInt() and 0xFF) shl 8) or (body[3].toInt() and 0xFF)
+                        val h = ((body[4].toInt() and 0xFF) shl 8) or (body[5].toInt() and 0xFF)
+                        val seq = ((body[6].toLong() and 0xFFL) shl 24) or
+                            ((body[7].toLong() and 0xFFL) shl 16) or
+                            ((body[8].toLong() and 0xFFL) shl 8) or
+                            (body[9].toLong() and 0xFFL)
+                        _screenFrame.value = ScreenFrameData(
+                            monitorIndex = monIdx,
+                            width = w,
+                            height = h,
+                            seq = seq,
+                            jpegBytes = body,
+                            offset = 10,
+                            length = body.size - 10,
+                        )
+                        continue
+                    }
+                    val frame = JSONObject(String(body, Charsets.UTF_8))
                     when (frame.optString("type")) {
                         "pong" -> {
                             val sentMicros = frame.optLong("ts_us")
@@ -1293,6 +1391,22 @@ class AnoxClient {
                                 )
                             }
                         }
+
+                        "screen_frame" -> {
+                            val b64 = frame.optString("jpeg_b64")
+                            if (b64.isNotEmpty()) {
+                                val bytes = runCatching { AnoxCrypto.base64Decode(b64) }.getOrNull()
+                                if (bytes != null && bytes.isNotEmpty()) {
+                                    _screenFrame.value = ScreenFrameData(
+                                        monitorIndex = frame.optInt("monitor_index", 0),
+                                        width = frame.optInt("width", 0),
+                                        height = frame.optInt("height", 0),
+                                        seq = frame.optLong("seq", 0L),
+                                        jpegBytes = bytes,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -1359,6 +1473,8 @@ class AnoxClient {
             _audioSessions.value = emptyList()
             _apps.value = emptyList()
             _clipboardImage.value = null
+            _screenFrame.value = null
+            _vigemAvailable.value = false
             params = lastParams
             expectedSeq = pairSeq
             if (
@@ -1438,13 +1554,16 @@ class AnoxClient {
         }
     }
 
-    private fun readFrame(input: DataInputStream): JSONObject {
+    private fun readRawBody(input: DataInputStream): ByteArray {
         val length = input.readInt()
         require(length in 1..MAX_FRAME_BYTES) { "bad frame length $length" }
         val body = ByteArray(length)
         input.readFully(body)
-        return JSONObject(String(body, Charsets.UTF_8))
+        return body
     }
+
+    private fun readFrame(input: DataInputStream): JSONObject =
+        JSONObject(String(readRawBody(input), Charsets.UTF_8))
 
     companion object {
         private const val TAG = "AnoxClient"

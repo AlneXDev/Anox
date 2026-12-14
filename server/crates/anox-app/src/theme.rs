@@ -57,6 +57,15 @@ impl DesktopTheme {
         }
     }
 
+    pub fn next(self) -> Self {
+        match self {
+            Self::Anox => Self::Paper,
+            Self::Paper => Self::Forest,
+            Self::Forest => Self::Ocean,
+            Self::Ocean => Self::Anox,
+        }
+    }
+
     pub fn palette(self) -> Palette {
         match self {
             Self::Anox => Palette {
@@ -180,6 +189,17 @@ pub enum WindowControlKind {
 
 pub fn with_alpha(col: Color32, alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), alpha)
+}
+
+pub fn blend_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |x: u8, y: u8| -> u8 { ((x as f32) + ((y as f32) - (x as f32)) * t).round() as u8 };
+    Color32::from_rgba_unmultiplied(
+        mix(a.r(), b.r()),
+        mix(a.g(), b.g()),
+        mix(a.b(), b.b()),
+        mix(a.a(), b.a()),
+    )
 }
 
 /// Loads native Windows Segoe UI Variable / Semibold & Consolas fonts into `egui`.
@@ -344,6 +364,16 @@ fn paint_radial_glow(
     painter.add(Shape::mesh(mesh));
 }
 
+pub fn paint_soft_glow(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    color: Color32,
+    peak_alpha: u8,
+) {
+    paint_radial_glow(painter, center, radius, color, peak_alpha);
+}
+
 pub fn paint_aurora_backdrop(painter: &egui::Painter, rect: Rect, p: Palette) {
     let top_center = Pos2::new(rect.left() + rect.width() * 0.24, rect.top() + rect.height() * 0.04);
     let mid_center = Pos2::new(rect.left() + rect.width() * 0.62, rect.top() + rect.height() * 0.28);
@@ -435,36 +465,6 @@ pub fn draw_glass_panel(
     ui.painter().set(bg_idx, Shape::Vec(shapes));
 }
 
-/// Compact KPI tile with muted caption, prominent metric, and status dot.
-pub fn stat_tile(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &str,
-    hint: &str,
-    dot_col: Color32,
-    p: Palette,
-) {
-    draw_glass_panel(ui, 14, false, p, Some(Margin::symmetric(16, 14)), |ui| {
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 3.0, dot_col);
-            ui.label(
-                RichText::new(label.to_ascii_uppercase())
-                    .font(semibold_font(10.0))
-                    .color(p.text_tertiary),
-            );
-        });
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(value)
-                .font(semibold_font(17.5))
-                .color(p.text_primary),
-        );
-        ui.add_space(2.0);
-        ui.label(RichText::new(hint).size(11.0).color(p.text_secondary));
-    });
-}
-
 /// Rounded squircle monogram badge for running windows and launcher items.
 pub fn app_monogram_badge(ui: &mut egui::Ui, name: &str, focused: bool, p: Palette) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
@@ -497,6 +497,151 @@ pub fn app_monogram_badge(ui: &mut egui::Ui, name: &str, focused: bool, p: Palet
         semibold_font(13.0),
         if focused { p.accent } else { p.text_primary },
     );
+}
+
+/// Rounded squircle phone icon badge for trusted and active mobile devices.
+pub fn device_icon_badge(ui: &mut egui::Ui, active: bool, p: Palette) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+    let bg = if active {
+        with_alpha(p.success, if p.is_light { 24 } else { 30 })
+    } else {
+        p.control_fill
+    };
+    let border = if active {
+        with_alpha(p.success, 130)
+    } else {
+        p.rim_subtle
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(9),
+        bg,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(15.0));
+    paint_nav_icon(
+        ui.painter(),
+        icon_rect,
+        NavIcon::Devices,
+        if active { p.success } else { p.text_secondary },
+    );
+}
+
+/// Compact squircle file-extension badge for File Inbox entries.
+pub fn file_ext_badge(ui: &mut egui::Ui, filename: &str, p: Palette) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
+    let ext = filename
+        .rsplit_once('.')
+        .map(|(_, e)| e.trim())
+        .filter(|e| !e.is_empty() && e.len() <= 4)
+        .map(|e| e.to_ascii_uppercase())
+        .unwrap_or_else(|| "FILE".to_string());
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(9),
+        p.control_fill,
+        Stroke::new(1.0, p.rim_subtle),
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        ext,
+        semibold_font(8.5),
+        p.text_secondary,
+    );
+}
+
+/// Subtle tinted status chip used across Home, Media, and Displays.
+pub fn status_chip(ui: &mut egui::Ui, label: &str, color: Color32) {
+    Frame::NONE
+        .fill(with_alpha(color, 24))
+        .stroke(Stroke::new(1.0, with_alpha(color, 85)))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(label)
+                    .font(semibold_font(9.5))
+                    .color(color),
+            );
+        });
+}
+
+/// Minimalist Phone ↔ Desktop link illustration for the Home landing stage.
+pub fn paint_live_link_visual(
+    painter: &egui::Painter,
+    rect: Rect,
+    connected: bool,
+    pulse: f32,
+    p: Palette,
+) {
+    let c = rect.center();
+    let accent = if connected { p.success } else { p.text_tertiary };
+    let line_col = if connected { p.text_primary } else { p.text_secondary };
+
+    // Soft ambient halo behind link
+    paint_radial_glow(
+        painter,
+        c,
+        rect.width().min(rect.height()) * 0.48,
+        accent,
+        if connected { 26 } else { 10 },
+    );
+
+    // Desktop monitor silhouette (right)
+    let mon = Rect::from_center_size(c + Vec2::new(34.0, -4.0), Vec2::new(56.0, 38.0));
+    painter.rect(
+        mon,
+        CornerRadius::same(6),
+        p.glass_chrome,
+        Stroke::new(1.4, line_col),
+        StrokeKind::Inside,
+    );
+    painter.line_segment(
+        [
+            Pos2::new(mon.center().x, mon.bottom()),
+            Pos2::new(mon.center().x, mon.bottom() + 7.0),
+        ],
+        Stroke::new(1.4, line_col),
+    );
+    painter.line_segment(
+        [
+            Pos2::new(mon.center().x - 11.0, mon.bottom() + 7.0),
+            Pos2::new(mon.center().x + 11.0, mon.bottom() + 7.0),
+        ],
+        Stroke::new(1.4, line_col),
+    );
+
+    // Phone silhouette (left)
+    let phone = Rect::from_center_size(c + Vec2::new(-38.0, 2.0), Vec2::new(26.0, 44.0));
+    painter.rect(
+        phone,
+        CornerRadius::same(6),
+        p.glass_chrome,
+        Stroke::new(1.4, if connected { p.accent } else { line_col }),
+        StrokeKind::Inside,
+    );
+    painter.circle_filled(
+        Pos2::new(phone.center().x, phone.bottom() - 5.5),
+        1.5,
+        if connected { p.accent } else { p.text_tertiary },
+    );
+
+    // Link beam + animated pulse dot between phone and PC
+    let x0 = phone.right() + 5.0;
+    let x1 = mon.left() - 5.0;
+    let y = c.y - 2.0;
+    painter.line_segment(
+        [Pos2::new(x0, y), Pos2::new(x1, y)],
+        Stroke::new(1.4, with_alpha(accent, if connected { 145 } else { 70 })),
+    );
+    if connected {
+        let dot_x = egui::lerp(x0..=x1, pulse.clamp(0.0, 1.0));
+        painter.circle_filled(Pos2::new(dot_x, y), 4.8, with_alpha(accent, 55));
+        painter.circle_filled(Pos2::new(dot_x, y), 2.6, accent);
+    }
 }
 
 pub fn hairline_divider(ui: &mut egui::Ui, inset_left: f32, p: Palette) {
@@ -982,19 +1127,27 @@ pub fn render_floating_toast(
     is_error: bool,
 ) {
     let accent = if is_error { p.danger } else { p.accent };
-    let est_w = ((message.len() as f32) * 6.8 + 48.0).clamp(170.0, 440.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(message.to_owned(), semibold_font(12.0), p.text_primary);
+    let est_w = (galley.size().x + 48.0).clamp(160.0, (win_rect.width() - 64.0).max(200.0));
     let toast_rect = Rect::from_center_size(
         Pos2::new(win_rect.center().x, win_rect.bottom() - 36.0),
         Vec2::new(est_w, 34.0),
     );
     ui.painter().rect_filled(
-        toast_rect.expand(4.0).translate(Vec2::new(0.0, 6.0)),
-        CornerRadius::same(21),
-        Color32::from_rgba_unmultiplied(0, 0, 0, if p.is_light { 24 } else { 85 }),
+        toast_rect.expand(6.0).translate(Vec2::new(0.0, 6.0)),
+        CornerRadius::same(18),
+        Color32::from_rgba_unmultiplied(0, 0, 0, if p.is_light { 16 } else { 48 }),
+    );
+    ui.painter().rect_filled(
+        toast_rect.expand(2.0).translate(Vec2::new(0.0, 2.0)),
+        CornerRadius::same(14),
+        Color32::from_rgba_unmultiplied(0, 0, 0, if p.is_light { 14 } else { 42 }),
     );
     ui.painter().rect(
         toast_rect,
-        CornerRadius::same(17),
+        CornerRadius::same(12),
         p.glass_chrome,
         Stroke::new(1.0, p.rim_subtle),
         StrokeKind::Inside,
@@ -1004,11 +1157,9 @@ pub fn render_floating_toast(
         3.2,
         accent,
     );
-    ui.painter().text(
-        Pos2::new(toast_rect.left() + 28.0, toast_rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        message,
-        semibold_font(12.0),
+    ui.painter().galley(
+        Pos2::new(toast_rect.left() + 28.0, toast_rect.center().y - galley.size().y * 0.5),
+        galley,
         p.text_primary,
     );
 }

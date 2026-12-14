@@ -240,6 +240,54 @@ fun PcSurfaceIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 17.dp) 
 }
 
 @Composable
+fun GamepadSurfaceIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 17.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.55.dp.toPx()
+        val pad = stroke * 0.8f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(pad, h * 0.24f),
+            size = Size(w - pad * 2, h * 0.52f),
+            cornerRadius = CornerRadius(4.5.dp.toPx(), 4.5.dp.toPx()),
+            style = Stroke(width = stroke, join = StrokeJoin.Round),
+        )
+        // D-pad cross on left
+        drawLine(tint, Offset(w * 0.26f, h * 0.50f), Offset(w * 0.42f, h * 0.50f), stroke * 0.85f, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.34f, h * 0.41f), Offset(w * 0.34f, h * 0.59f), stroke * 0.85f, StrokeCap.Round)
+        // Face dots on right
+        drawCircle(tint, radius = stroke * 0.65f, center = Offset(w * 0.67f, h * 0.43f))
+        drawCircle(tint, radius = stroke * 0.65f, center = Offset(w * 0.67f, h * 0.57f))
+    }
+}
+
+@Composable
+fun ScreenSurfaceIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 17.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.55.dp.toPx()
+        val pad = stroke * 0.9f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(pad, h * 0.18f),
+            size = Size(w - pad * 2, h * 0.64f),
+            cornerRadius = CornerRadius(2.8.dp.toPx(), 2.8.dp.toPx()),
+            style = Stroke(width = stroke, join = StrokeJoin.Round),
+        )
+        // Play/stream triangle inside screen
+        val path = Path().apply {
+            moveTo(w * 0.42f, h * 0.37f)
+            lineTo(w * 0.64f, h * 0.50f)
+            lineTo(w * 0.42f, h * 0.63f)
+            close()
+        }
+        drawPath(path, color = tint, style = Stroke(width = stroke * 0.85f, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
 fun PlayIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
     Canvas(modifier = modifier.size(size)) {
         val stroke = 1.6.dp.toPx()
@@ -849,5 +897,102 @@ fun AnoxLogoMark(
                 end = Offset(x(0.76f), y(0.78f)),
             ),
         )
+    }
+}
+
+@Composable
+fun EyeIcon(
+    open: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.55.dp.toPx()
+        val contour = Path().apply {
+            moveTo(w * 0.12f, h * 0.50f)
+            quadraticTo(w * 0.50f, h * 0.14f, w * 0.88f, h * 0.50f)
+            quadraticTo(w * 0.50f, h * 0.86f, w * 0.12f, h * 0.50f)
+            close()
+        }
+        drawPath(
+            path = contour,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        if (open) {
+            drawCircle(
+                color = tint,
+                radius = w * 0.14f,
+                center = center,
+            )
+        } else {
+            drawCircle(
+                color = tint.copy(alpha = 0.45f),
+                radius = w * 0.11f,
+                center = center,
+                style = Stroke(width = stroke * 0.85f),
+            )
+            drawLine(
+                color = tint,
+                start = Offset(w * 0.20f, h * 0.82f),
+                end = Offset(w * 0.80f, h * 0.18f),
+                strokeWidth = stroke * 1.05f,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+@Composable
+fun RotateScreenIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 15.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = 1.5.dp.toPx()
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.16f, h * 0.26f),
+            size = Size(w * 0.68f, h * 0.48f),
+            cornerRadius = CornerRadius(2.4.dp.toPx(), 2.4.dp.toPx()),
+            style = Stroke(width = stroke, join = StrokeJoin.Round),
+        )
+        // Subtle rotation arc on top-right
+        drawArc(
+            color = tint,
+            startAngle = -110f,
+            sweepAngle = 78f,
+            useCenter = false,
+            topLeft = Offset(w * 0.50f, h * 0.08f),
+            size = Size(w * 0.40f, h * 0.40f),
+            style = Stroke(width = stroke * 0.85f, cap = StrokeCap.Round),
+        )
+    }
+}
+
+@Composable
+fun DockMenuIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 15.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = 1.6.dp.toPx()
+        val r = 1.2.dp.toPx()
+        val cy = this.size.height * 0.5f
+        val xs = floatArrayOf(0.24f, 0.50f, 0.76f)
+        for (u in xs) {
+            drawCircle(
+                color = tint,
+                radius = r.coerceAtLeast(stroke * 0.55f),
+                center = Offset(this.size.width * u, cy),
+            )
+        }
     }
 }

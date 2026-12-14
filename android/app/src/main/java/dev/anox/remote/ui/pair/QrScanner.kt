@@ -215,7 +215,10 @@ private fun CameraPreviewWithAnalysis(
     val reader = remember {
         MultiFormatReader().apply {
             setHints(
-                mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)),
+                mapOf(
+                    DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                    DecodeHintType.ALSO_INVERTED to true,
+                ),
             )
         }
     }

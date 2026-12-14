@@ -249,6 +249,7 @@ fn build_snapshot(ctx: &IpcContext) -> DaemonSnapshot {
         data_dir: ctx.state.data_dir().map(|p| p.display().to_string()),
         foreground_app: fg.as_ref().map(|f| f.exe.clone()),
         foreground_title: fg.map(|f| f.title),
+        vigem_available: anox_platform::gamepad::is_vigem_available(),
         events: ctx.state.events(),
     }
 }

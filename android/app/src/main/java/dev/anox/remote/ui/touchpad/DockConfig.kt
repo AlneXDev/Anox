@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 enum class Surface(val label: String, val id: String) {
     Pad("PAD", "pad"),
     Keys("KEYS", "keys"),
+    Gamepad("GAME", "gamepad"),
+    Screen("VIEW", "screen"),
     Media("MEDIA", "media"),
     Web("WEB", "web"),
     Apps("APPS", "apps"),

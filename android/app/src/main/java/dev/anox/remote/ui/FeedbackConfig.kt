@@ -9,6 +9,8 @@ import android.os.BatteryManager
 enum class FeedbackSurface(val key: String, val label: String) {
     Pad("pad", "PAD"),
     Keys("keys", "KEYS"),
+    Gamepad("gamepad", "GAME"),
+    Screen("screen", "VIEW"),
     Media("media", "MEDIA"),
     Web("web", "WEB"),
     Apps("apps", "APPS"),

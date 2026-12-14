@@ -548,17 +548,21 @@ fn push_notice(g: &mut LiveState, msg: String, is_error: bool) {
 fn update_snapshot_into(g: &mut LiveState, snap: DaemonSnapshot) {
     if g.qr_source_uri != snap.pair_uri {
         g.qr_source_uri = snap.pair_uri.clone();
-        g.qr_modules = qrcode::QrCode::new(snap.pair_uri.as_bytes())
-            .ok()
-            .map(|code| {
-                let width = code.width();
-                let cells = code
-                    .to_colors()
-                    .into_iter()
-                    .map(|c| c == qrcode::Color::Dark)
-                    .collect();
-                (width, cells)
-            });
+        g.qr_modules = qrcode::QrCode::with_error_correction_level(
+            snap.pair_uri.as_bytes(),
+            qrcode::EcLevel::Q,
+        )
+        .or_else(|_| qrcode::QrCode::new(snap.pair_uri.as_bytes()))
+        .ok()
+        .map(|code| {
+            let width = code.width();
+            let cells = code
+                .to_colors()
+                .into_iter()
+                .map(|c| c == qrcode::Color::Dark)
+                .collect();
+            (width, cells)
+        });
     }
     g.daemon = Some(snap);
 }

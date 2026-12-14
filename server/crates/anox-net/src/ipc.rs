@@ -38,6 +38,8 @@ pub struct DaemonSnapshot {
     pub data_dir: Option<String>,
     pub foreground_app: Option<String>,
     pub foreground_title: Option<String>,
+    #[serde(default)]
+    pub vigem_available: bool,
     pub events: Vec<DaemonEvent>,
 }
 
