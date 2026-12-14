@@ -3,18 +3,12 @@ package dev.anox.remote.ui.screen
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,29 +16,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,11 +47,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -73,13 +70,16 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +88,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.anox.remote.net.AnoxClient
 import dev.anox.remote.ui.Tactile
+import dev.anox.remote.ui.controls.AnoxButton
 import dev.anox.remote.ui.icons.DockMenuIcon
 import dev.anox.remote.ui.icons.EyeIcon
 import dev.anox.remote.ui.icons.FullscreenIcon
@@ -166,7 +167,8 @@ fun ScreenSurface(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
-    val rawFrame by client.screenFrame.collectAsState()
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
 
     var selectedMonitor by remember { mutableIntStateOf(0) }
     // Off by default until user clicks Eye -> zero background CPU/GPU/RAM usage
@@ -176,22 +178,20 @@ fun ScreenSurface(
     var inputMode by remember { mutableStateOf(ScreenInputMode.Touch) }
     var scaleMode by remember { mutableStateOf(ScreenScaleMode.Fit) }
 
-    // Inline live keyboard + modifier toolbar on top of Android IME
+    // Pure live keyboard state (no extra toolbar clutter — full space dedicated to PC screen)
     var showInlineKeys by remember { mutableStateOf(false) }
-    var modCtrl by remember { mutableStateOf(false) }
-    var modAlt by remember { mutableStateOf(false) }
-    var modShift by remember { mutableStateOf(false) }
-    var modWin by remember { mutableStateOf(false) }
-    var sentImeText by remember { mutableStateOf("") }
-    var imeField by remember { mutableStateOf(TextFieldValue("", TextRange(0))) }
+    val sentinel = " "
+    var sentImeText by remember { mutableStateOf(sentinel) }
+    var imeField by remember { mutableStateOf(TextFieldValue(sentinel, TextRange(1))) }
     val imeFocusRequester = remember { FocusRequester() }
 
-    // Ping-pong bitmap pool: 2 reusable mutable ARGB_8888 bitmaps eliminate GC stalls & color banding
+    // 3-slot reusable ARGB_8888 pool: avoids overwriting/recycling a slot still held by Compose RenderThread
     val decodeDispatcher = remember { Dispatchers.Default.limitedParallelism(1) }
-    val bitmapSlots = remember { arrayOfNulls<Bitmap>(2) }
+    val bitmapSlots = remember { arrayOfNulls<Bitmap>(3) }
     var slotIndex by remember { mutableIntStateOf(0) }
 
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var activeFrameMonitor by remember { mutableIntStateOf(-1) }
     var frameWidth by remember { mutableIntStateOf(0) }
     var frameHeight by remember { mutableIntStateOf(0) }
     var fpsCounter by remember { mutableIntStateOf(0) }
@@ -213,20 +213,51 @@ fun ScreenSurface(
         }
     }
 
-    // Automatically open / close Android soft keyboard when toggling Keys
+    // Automatically open / close Android soft keyboard without layout thrash
     LaunchedEffect(showInlineKeys) {
         if (showInlineKeys) {
-            delay(60)
-            runCatching { imeFocusRequester.requestFocus() }
+            if (runCatching { imeFocusRequester.requestFocus() }.isFailure) {
+                withFrameNanos { }
+                val _retried = runCatching { imeFocusRequester.requestFocus() }.isSuccess
+            }
             keyboardController?.show()
         } else {
             keyboardController?.hide()
-            sentImeText = ""
-            imeField = TextFieldValue("", TextRange(0))
-            modCtrl = false
-            modAlt = false
-            modShift = false
-            modWin = false
+            focusManager.clearFocus()
+            sentImeText = sentinel
+            imeField = TextFieldValue(sentinel, TextRange(1))
+        }
+    }
+
+    // Sync Keys toggle off if user dismisses the system keyboard with Back / swipe
+    val imeInsets = WindowInsets.ime
+    val navInsets = WindowInsets.navigationBars
+    var wasImeOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(imeInsets, navInsets, density) {
+        val thresholdPx = with(density) { 24.dp.roundToPx() }
+        snapshotFlow { imeInsets.getBottom(density) > navInsets.getBottom(density) + thresholdPx }
+            .collect { open ->
+                if (open) {
+                    wasImeOpen = true
+                } else if (wasImeOpen) {
+                    wasImeOpen = false
+                    if (showInlineKeys) {
+                        showInlineKeys = false
+                    }
+                }
+            }
+    }
+
+    // Auto-pop keyboard whenever tapping an editable input field on the PC
+    LaunchedEffect(client, connected, appResumed) {
+        if (!connected || !appResumed) return@LaunchedEffect
+        client.screenInputFocus.collect {
+            if (!showInlineKeys) {
+                showInlineKeys = true
+            } else {
+                val _focused = runCatching { imeFocusRequester.requestFocus() }.isSuccess
+                keyboardController?.show()
+            }
         }
     }
 
@@ -257,9 +288,17 @@ fun ScreenSurface(
         }
     }
 
+    LaunchedEffect(selectedMonitor) {
+        bitmap = null
+        activeFrameMonitor = -1
+        frameWidth = 0
+        frameHeight = 0
+    }
+
     LaunchedEffect(eyeVisible, connected) {
         if (!eyeVisible || !connected) {
             bitmap = null
+            activeFrameMonitor = -1
             frameWidth = 0
             frameHeight = 0
             measuredFps = 0
@@ -268,10 +307,8 @@ fun ScreenSurface(
             zoomOffset = Offset.Zero
             scrollEngine.reset()
             withContext(decodeDispatcher) {
-                bitmapSlots[0]?.recycle()
-                bitmapSlots[1]?.recycle()
-                bitmapSlots[0] = null
-                bitmapSlots[1] = null
+                // Drop pool references safely without forcing recycle() while RenderThread finishes drawing
+                bitmapSlots.fill(null)
             }
         }
     }
@@ -281,60 +318,66 @@ fun ScreenSurface(
             scrollEngine.reset()
             if (connected) client.stopScreenStream()
             bitmap = null
-            bitmapSlots[0] = null
-            bitmapSlots[1] = null
+            activeFrameMonitor = -1
+            bitmapSlots.fill(null)
         }
     }
 
-    // Decode into alternating preallocated mutable ARGB_8888 slot -> sharp desktop colors + ~0 GC churn
-    LaunchedEffect(rawFrame?.seq, shouldStream) {
+    // Single long-lived conflated decoder loop: finishes decoding frame N cleanly before picking
+    // latest waiting frame N+k so rapid 60 FPS streams never starve cold Frame #1 decode.
+    val expectedMonitor = if (monitors.isNotEmpty()) selectedMonitor.coerceIn(0, monitors.lastIndex) else selectedMonitor
+    LaunchedEffect(shouldStream, expectedMonitor) {
         if (!shouldStream) return@LaunchedEffect
-        val frame = rawFrame ?: return@LaunchedEffect
-        val decodedBmp = withContext(decodeDispatcher) {
-            val targetIdx = slotIndex
-            val candidate = bitmapSlots[targetIdx]
-            val canReuse = candidate != null &&
-                !candidate.isRecycled &&
-                candidate.width == frame.width &&
-                candidate.height == frame.height
-            val opts = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-                inMutable = true
-                inSampleSize = 1
-                if (canReuse) inBitmap = candidate
-            }
-            val res = runCatching {
-                BitmapFactory.decodeByteArray(frame.jpegBytes, frame.offset, frame.length, opts)
-            }.getOrNull() ?: run {
-                val fallbackOpts = BitmapFactory.Options().apply {
+        var lastSeq = -1L
+        client.screenFrame.collect { frame ->
+            if (frame == null || frame.seq == lastSeq || frame.monitorIndex != expectedMonitor) return@collect
+            lastSeq = frame.seq
+            val decodedBmp = withContext(decodeDispatcher) {
+                val targetIdx = slotIndex
+                val candidate = bitmapSlots[targetIdx]
+                val canReuse = candidate != null &&
+                    !candidate.isRecycled &&
+                    candidate.width == frame.width &&
+                    candidate.height == frame.height
+                val opts = BitmapFactory.Options().apply {
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                     inMutable = true
                     inSampleSize = 1
+                    if (canReuse) inBitmap = candidate
                 }
-                runCatching {
-                    BitmapFactory.decodeByteArray(frame.jpegBytes, frame.offset, frame.length, fallbackOpts)
-                }.getOrNull()
-            }
-            if (res != null) {
-                if (candidate != null && candidate !== res && !candidate.isRecycled) {
-                    candidate.recycle()
+                val res = runCatching {
+                    BitmapFactory.decodeByteArray(frame.jpegBytes, frame.offset, frame.length, opts)
+                }.getOrNull() ?: run {
+                    val fallbackOpts = BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                        inMutable = true
+                        inSampleSize = 1
+                    }
+                    runCatching {
+                        BitmapFactory.decodeByteArray(frame.jpegBytes, frame.offset, frame.length, fallbackOpts)
+                    }.getOrNull()
                 }
-                bitmapSlots[targetIdx] = res
-                slotIndex = 1 - targetIdx
+                if (res != null) {
+                    bitmapSlots[targetIdx] = res
+                    slotIndex = (targetIdx + 1) % bitmapSlots.size
+                }
+                res
             }
-            res
-        }
 
-        if (decodedBmp != null && shouldStream) {
-            bitmap = decodedBmp.asImageBitmap()
-            frameWidth = decodedBmp.width
-            frameHeight = decodedBmp.height
-            val now = System.currentTimeMillis()
-            fpsCounter++
-            if (now - fpsWindowStart >= 1000L) {
-                measuredFps = fpsCounter
-                fpsCounter = 0
-                fpsWindowStart = now
+            if (decodedBmp != null && shouldStream) {
+                bitmap = decodedBmp.asImageBitmap()
+                activeFrameMonitor = frame.monitorIndex
+                frameWidth = decodedBmp.width
+                frameHeight = decodedBmp.height
+                val now = System.currentTimeMillis()
+                fpsCounter++
+                if (now - fpsWindowStart >= 1000L) {
+                    measuredFps = fpsCounter
+                    fpsCounter = 0
+                    fpsWindowStart = now
+                }
+                // Let Compose commit & advance render frame before reusing older ring slot
+                withFrameNanos { }
             }
         }
     }
@@ -346,25 +389,13 @@ fun ScreenSurface(
         }
     }
 
-    fun activeMods(): List<AnoxClient.Key> = buildList {
-        if (modCtrl) add(Keys.Ctrl)
-        if (modAlt) add(Keys.Alt)
-        if (modShift) add(Keys.Shift)
-        if (modWin) add(Keys.Win)
-    }
-
-    fun clearMods() {
-        modCtrl = false
-        modAlt = false
-        modShift = false
-        modWin = false
-    }
-
-    fun sendChordWithMods(vararg keys: AnoxClient.Key) {
-        val mods = activeMods()
-        client.chord(*(mods + keys.toList()).toTypedArray())
-        if (mods.isNotEmpty()) clearMods()
-        haptics.key()
+    fun sendTypedChunk(text: String) {
+        if (text.isEmpty()) return
+        val parts = text.split('\n')
+        parts.forEachIndexed { idx, part ->
+            if (part.isNotEmpty()) client.insertText(part)
+            if (idx < parts.lastIndex) client.chord(Keys.Enter)
+        }
     }
 
     fun imageBoundsInContainer(): Rect {
@@ -427,6 +458,9 @@ fun ScreenSurface(
     val currentMonitor by rememberUpdatedState(selectedMonitor)
     val currentConnected by rememberUpdatedState(connected)
     val currentEyeVisible by rememberUpdatedState(eyeVisible)
+    val currentTouchReady by rememberUpdatedState(
+        connected && eyeVisible && bitmap != null && activeFrameMonitor == expectedMonitor,
+    )
 
     val outerHPad = when {
         immersive -> 0.dp
@@ -435,8 +469,6 @@ fun ScreenSurface(
     }
     val outerTopPad = if (immersive) 0.dp else chromePadding.calculateTopPadding() + AnoxSpace.xs
     val outerBotPad = if (immersive) 0.dp else chromePadding.calculateBottomPadding() + AnoxSpace.xs
-    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val effectiveBotPad = if (imeBottom > 24.dp) imeBottom + 6.dp else outerBotPad
 
     Column(
         modifier = modifier
@@ -446,8 +478,8 @@ fun ScreenSurface(
                 start = outerHPad,
                 end = outerHPad,
                 top = outerTopPad,
-                bottom = effectiveBotPad,
-            ),
+            )
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets(bottom = outerBotPad))),
         verticalArrangement = Arrangement.spacedBy(if (immersive) 0.dp else 8.dp),
     ) {
         // Top Toolbar: zero overlap, Fits cleanly on narrow portrait & wide landscape
@@ -631,6 +663,16 @@ fun ScreenSurface(
                                     }
                                 }
 
+                                fun releaseTouchDragIfHeld(pos: Offset?) {
+                                    if (dragging) {
+                                        dragging = false
+                                        if (currentConnected && pos != null) {
+                                            val (nx, ny) = normAtScreenPos(pos)
+                                            client.sendScreenTouch(currentMonitor, nx, ny, "up")
+                                        }
+                                    }
+                                }
+
                                 while (true) {
                                     val ev = awaitPointerEvent(PointerEventPass.Main)
                                     val nowMs = SystemClock.uptimeMillis()
@@ -664,8 +706,7 @@ fun ScreenSurface(
                                                         client.buttonDown(AnoxClient.MouseButton.Left)
                                                     } else if (
                                                         currentInputMode == ScreenInputMode.Touch &&
-                                                        currentConnected &&
-                                                        currentEyeVisible
+                                                        currentTouchReady
                                                     ) {
                                                         val startPos = c.position
                                                         cancelLongPress()
@@ -683,6 +724,7 @@ fun ScreenSurface(
                                                 } else if (down.size >= 2) {
                                                     cancelLongPress()
                                                     releasePadDragIfHeld()
+                                                    releaseTouchDragIfHeld(lastPos ?: anchor)
                                                     val pts = down.values.toList()
                                                     val centroid = (pts[0] + pts[1]) * 0.5f
                                                     lastPos = centroid
@@ -712,6 +754,7 @@ fun ScreenSurface(
                                         if (down.isEmpty()) {
                                             cancelLongPress()
                                             releasePadDragIfHeld()
+                                            dragging = false
                                             maxPointers = 0
                                         }
                                         continue
@@ -720,17 +763,14 @@ fun ScreenSurface(
                                     if (down.isEmpty()) {
                                         cancelLongPress()
                                         val wasPadDrag = padDragButtonDown
+                                        val wasTouchDrag = dragging
                                         releasePadDragIfHeld()
+                                        releaseTouchDragIfHeld(lastPos ?: anchor)
                                         if (twoFingerKind == 1) {
                                             scrollEngine.startFling(scrollVelocity)
-                                        } else if (currentInputMode == ScreenInputMode.Touch && currentEyeVisible) {
+                                        } else if (currentInputMode == ScreenInputMode.Touch && currentTouchReady && !wasTouchDrag) {
                                             val p = lastPos
-                                            if (dragging) {
-                                                if (p != null) {
-                                                    val (nx, ny) = normAtScreenPos(p)
-                                                    client.sendScreenTouch(currentMonitor, nx, ny, "up")
-                                                }
-                                            } else if (maxPointers == 1 && travelled <= tapSlop && !longPressed && p != null) {
+                                            if (maxPointers == 1 && travelled <= tapSlop && !longPressed && p != null) {
                                                 val (nx, ny) = normAtScreenPos(p)
                                                 tapMarker = p
                                                 haptics.click()
@@ -746,6 +786,9 @@ fun ScreenSurface(
                                                 anchor?.let { tapMarker = it }
                                                 haptics.click()
                                                 client.click()
+                                                if (currentEyeVisible) {
+                                                    client.sendScreenTouch(currentMonitor, 0f, 0f, "probe")
+                                                }
                                                 lastTapUpAt = nowMs
                                                 lastTapUpPos = anchor
                                             } else if (maxPointers == 2 && twoFingerKind == 0 && travelled <= tapSlop) {
@@ -775,7 +818,7 @@ fun ScreenSurface(
                                         }
                                         if (travelled > tapSlop) cancelLongPress()
 
-                                        if (currentInputMode == ScreenInputMode.Touch && currentEyeVisible) {
+                                        if (currentInputMode == ScreenInputMode.Touch && currentTouchReady) {
                                             if (!dragging && travelled > tapSlop && !longPressed) {
                                                 dragging = true
                                                 val (nx, ny) = normAtScreenPos(pos)
@@ -803,6 +846,7 @@ fun ScreenSurface(
                                             travelled = maxOf(travelled, hypot(centroid.x - a.x, centroid.y - a.y))
                                         }
 
+                                        var justClassifiedScroll = false
                                         if (twoFingerKind == 0) {
                                             val spanDelta = abs(span - pinchStartSpan)
                                             if (currentEyeVisible && spanDelta > pinchSlop && spanDelta > travelled * 1.1f) {
@@ -810,15 +854,18 @@ fun ScreenSurface(
                                             } else if (travelled > scrollSlop) {
                                                 twoFingerKind = 1
                                                 lastScrollAt = nowMs
+                                                justClassifiedScroll = true
                                             }
                                         }
 
                                         when (twoFingerKind) {
                                             1 -> {
                                                 scrollEngine.drag(prev.y, centroid.y)
-                                                val dt = (nowMs - lastScrollAt).coerceAtLeast(1L)
-                                                val inst = (centroid.y - prev.y) * 1000f / dt
-                                                scrollVelocity = if (scrollVelocity == 0f) inst else scrollVelocity * 0.65f + inst * 0.35f
+                                                if (!justClassifiedScroll) {
+                                                    val dt = (nowMs - lastScrollAt).coerceAtLeast(1L)
+                                                    val inst = (centroid.y - prev.y) * 1000f / dt
+                                                    scrollVelocity = if (scrollVelocity == 0f) inst else scrollVelocity * 0.65f + inst * 0.35f
+                                                }
                                                 lastScrollAt = nowMs
                                             }
                                             2 -> {
@@ -846,6 +893,7 @@ fun ScreenSurface(
                         eyeOpen = false,
                         title = "Not connected to PC",
                         subtitle = "Pair with your Windows host first, then tap Show to stream your display.",
+                        haptics = haptics,
                         actionLabel = null,
                         onAction = null,
                     )
@@ -859,11 +907,9 @@ fun ScreenSurface(
                         } else {
                             "Zero CPU, GPU, and RAM used while hidden. Tap below when you want to see your PC."
                         },
+                        haptics = haptics,
                         actionLabel = "Show Screen",
-                        onAction = {
-                            haptics.key()
-                            eyeVisible = true
-                        },
+                        onAction = { eyeVisible = true },
                     )
                 }
                 img != null -> {
@@ -891,6 +937,7 @@ fun ScreenSurface(
                         eyeOpen = true,
                         title = "Starting screen stream…",
                         subtitle = "Waiting for the first frame from Windows.",
+                        haptics = haptics,
                         actionLabel = null,
                         onAction = null,
                     )
@@ -942,211 +989,54 @@ fun ScreenSurface(
             }
         }
 
-        // Inline Live Keyboard Strip & Modifiers (sits directly above popped-up system keyboard)
-        AnimatedVisibility(
-            visible = showInlineKeys && !immersive,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .anoxSurface(
-                        fill = AnoxColor.Raised,
-                        borderColor = AnoxColor.Hairline,
-                        radius = AnoxRadius.md,
-                        role = SurfaceRoleKind.Control,
-                    )
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                ProvideAnoxNested(true) {
-                    // Row 1: Evenly spaced core PC modifiers & keys right above keyboard (zero clipping)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ScreenChip("Ctrl", active = modCtrl, modifier = Modifier.weight(1f)) {
-                            haptics.key()
-                            modCtrl = !modCtrl
-                        }
-                        ScreenChip("Alt", active = modAlt, modifier = Modifier.weight(1f)) {
-                            haptics.key()
-                            modAlt = !modAlt
-                        }
-                        ScreenChip("Shift", active = modShift, modifier = Modifier.weight(1f)) {
-                            haptics.key()
-                            modShift = !modShift
-                        }
-                        ScreenChip("Win", active = modWin, modifier = Modifier.weight(1f)) {
-                            haptics.key()
-                            if (modWin) {
-                                modWin = false
-                                if (connected) client.chord(Keys.Win)
-                            } else {
-                                modWin = true
-                            }
-                        }
-                        ScreenChip("Esc", active = false, modifier = Modifier.weight(1f)) {
-                            if (connected) sendChordWithMods(Keys.Esc)
-                        }
-                        ScreenChip("Tab", active = false, modifier = Modifier.weight(1f)) {
-                            if (connected) sendChordWithMods(Keys.Tab)
-                        }
+        // Always-mounted 1dp invisible IME bridge (zero visual height; instant 0ms keyboard focus)
+        BasicTextField(
+            value = imeField,
+            onValueChange = { next ->
+                if (next.text.isEmpty()) {
+                    if (connected) {
+                        client.backspace(1)
+                        haptics.key()
                     }
-
-                    // Row 2: Quick system shortcuts & navigation arrows
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ScreenChip("Start", active = false) {
-                            if (connected) {
-                                client.chord(Keys.Win)
-                                haptics.key()
-                            }
-                        }
-                        ScreenChip("Del", active = false) {
-                            if (connected) sendChordWithMods(Keys.Delete)
-                        }
-                        ScreenChip("Alt+Tab", active = false) {
-                            if (connected) {
-                                client.chord(Keys.Alt, Keys.Tab)
-                                haptics.key()
-                            }
-                        }
-                        ScreenChip("Ctrl+C", active = false) {
-                            if (connected) {
-                                client.chord(Keys.Ctrl, Keys.C)
-                                haptics.key()
-                            }
-                        }
-                        ScreenChip("Ctrl+V", active = false) {
-                            if (connected) {
-                                client.chord(Keys.Ctrl, Keys.V)
-                                haptics.key()
-                            }
-                        }
-                        ScreenChip("←", active = false) {
-                            if (connected) sendChordWithMods(Keys.Left)
-                        }
-                        ScreenChip("↑", active = false) {
-                            if (connected) sendChordWithMods(Keys.Up)
-                        }
-                        ScreenChip("↓", active = false) {
-                            if (connected) sendChordWithMods(Keys.Down)
-                        }
-                        ScreenChip("→", active = false) {
-                            if (connected) sendChordWithMods(Keys.Right)
-                        }
-                    }
-
-                    // Row 3: Live auto-focused IME compose strip (streams keystrokes + chords live)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(AnoxColor.Overlay)
-                                .border(0.8.dp, AnoxColor.Accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (imeField.text.isEmpty()) {
-                                val modHint = buildList {
-                                    if (modCtrl) add("Ctrl")
-                                    if (modAlt) add("Alt")
-                                    if (modShift) add("Shift")
-                                    if (modWin) add("Win")
-                                }.joinToString("+")
-                                Text(
-                                    text = if (modHint.isNotEmpty()) "$modHint + type key…" else "Typing live to PC…",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (modHint.isNotEmpty()) AnoxColor.Accent else AnoxColor.TextTertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            BasicTextField(
-                                value = imeField,
-                                onValueChange = { next ->
-                                    imeField = next
-                                    val edit = TextSync.diff(sentImeText, next.text)
-                                    sentImeText = next.text
-                                    if (connected && !edit.isEmpty) {
-                                        if (edit.backspaces > 0) {
-                                            client.backspace(edit.backspaces)
-                                        }
-                                        if (edit.insert.isNotEmpty()) {
-                                            val mods = activeMods()
-                                            if (mods.isNotEmpty() && edit.insert.length == 1) {
-                                                val mapped = Keys.typed(edit.insert[0])
-                                                if (mapped != null) {
-                                                    val (phys, needsShift) = mapped
-                                                    val full = mods +
-                                                        (if (needsShift && !modShift) listOf(Keys.Shift) else emptyList()) +
-                                                        phys
-                                                    client.chord(*full.toTypedArray())
-                                                } else {
-                                                    client.insertText(edit.insert)
-                                                }
-                                                clearMods()
-                                                sentImeText = ""
-                                                imeField = TextFieldValue("", TextRange(0))
-                                            } else {
-                                                client.insertText(edit.insert)
-                                            }
-                                            haptics.key()
-                                        }
-                                    }
-                                    if (next.text.length > 64) {
-                                        sentImeText = ""
-                                        imeField = TextFieldValue("", TextRange(0))
-                                    }
-                                },
-                                singleLine = true,
-                                textStyle = LocalTextStyle.current.copy(
-                                    color = AnoxColor.TextPrimary,
-                                    fontSize = 13.sp,
-                                ),
-                                cursorBrush = SolidColor(AnoxColor.Accent),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                keyboardActions = KeyboardActions(
-                                    onSend = {
-                                        if (connected) sendChordWithMods(Keys.Enter)
-                                        sentImeText = ""
-                                        imeField = TextFieldValue("", TextRange(0))
-                                    },
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(imeFocusRequester),
-                            )
-                        }
-                        ScreenChip("Bksp", active = false) {
-                            if (connected) {
-                                client.backspace(1)
-                                haptics.key()
-                            }
-                        }
-                        ScreenChip("Enter", active = true) {
-                            if (connected) sendChordWithMods(Keys.Enter)
-                            sentImeText = ""
-                            imeField = TextFieldValue("", TextRange(0))
-                        }
-                    }
+                    sentImeText = sentinel
+                    imeField = TextFieldValue(sentinel, TextRange(1))
+                    return@BasicTextField
                 }
-            }
-        }
+                imeField = next
+                val edit = TextSync.diff(sentImeText, next.text)
+                sentImeText = next.text
+                if (connected && !edit.isEmpty) {
+                    if (edit.backspaces > 0) client.backspace(edit.backspaces)
+                    if (edit.insert.isNotEmpty()) sendTypedChunk(edit.insert)
+                    haptics.key()
+                }
+                if (next.text.length > 64) {
+                    sentImeText = sentinel
+                    imeField = TextFieldValue(sentinel, TextRange(1))
+                }
+            },
+            singleLine = true,
+            textStyle = TextStyle(color = Color.Transparent, fontSize = 1.sp),
+            cursorBrush = SolidColor(Color.Transparent),
+            keyboardOptions = KeyboardOptions(
+                imeAction = ImeAction.Send,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Text,
+            ),
+            keyboardActions = KeyboardActions(
+                onSend = {
+                    if (connected) {
+                        client.chord(Keys.Enter)
+                        haptics.key()
+                    }
+                },
+            ),
+            modifier = Modifier
+                .size(1.dp)
+                .alpha(0f)
+                .focusProperties { canFocus = showInlineKeys }
+                .focusRequester(imeFocusRequester),
+        )
 
         // Bottom Interaction Bar
         if (!immersive) {
@@ -1157,18 +1047,14 @@ fun ScreenSurface(
             ) {
                 Row(
                     modifier = Modifier
-                        .anoxSurface(
-                            fill = AnoxColor.Raised,
-                            borderColor = AnoxColor.Hairline,
-                            radius = 999.dp,
-                            role = SurfaceRoleKind.Control,
-                        )
+                        .clip(CircleShape)
+                        .background(AnoxColor.Raised.copy(alpha = 0.90f), CircleShape)
+                        .border(0.75.dp, AnoxColor.Hairline.copy(alpha = 0.65f), CircleShape)
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ProvideAnoxNested(true) {
-                        ScreenInputMode.entries.forEach { m ->
+                    ScreenInputMode.entries.forEach { m ->
                             val selected = inputMode == m
                             Box(
                                 modifier = Modifier
@@ -1201,7 +1087,6 @@ fun ScreenSurface(
                             }
                         }
                     }
-                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1235,6 +1120,7 @@ private fun ScreenPlaceholderCard(
     eyeOpen: Boolean,
     title: String,
     subtitle: String,
+    haptics: Tactile,
     actionLabel: String?,
     onAction: (() -> Unit)?,
 ) {
@@ -1243,10 +1129,21 @@ private fun ScreenPlaceholderCard(
             .widthIn(max = 310.dp)
             .padding(AnoxSpace.xl)
             .anoxSurface(
-                fill = AnoxColor.Raised.copy(alpha = 0.90f),
+                fill = AnoxColor.Raised.copy(alpha = 0.92f),
                 borderColor = AnoxColor.Hairline,
                 radius = AnoxRadius.md,
                 role = SurfaceRoleKind.Content,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = onAction != null,
+                onClick = {
+                    if (onAction != null) {
+                        haptics.key()
+                        onAction()
+                    }
+                },
             )
             .padding(AnoxSpace.lg),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1276,11 +1173,12 @@ private fun ScreenPlaceholderCard(
             )
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(4.dp))
-                ScreenChip(
+                AnoxButton(
                     label = actionLabel,
-                    active = true,
-                    leadingIcon = { tint -> EyeIcon(open = true, tint = tint, size = 14.dp) },
                     onClick = onAction,
+                    haptics = haptics,
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = { tint -> EyeIcon(open = true, tint = tint, size = 16.dp) },
                 )
             }
         }
@@ -1296,16 +1194,14 @@ private fun ScreenChip(
     onClick: () -> Unit,
 ) {
     val tint = if (active) AnoxColor.Accent else AnoxColor.TextSecondary
+    val fill = if (active) AnoxColor.Accent.copy(alpha = 0.18f) else AnoxColor.Raised.copy(alpha = 0.90f)
+    val rim = if (active) AnoxColor.Accent.copy(alpha = 0.7f) else AnoxColor.Hairline.copy(alpha = 0.65f)
     Row(
         modifier = modifier
             .height(28.dp)
-            .anoxSurface(
-                fill = if (active) AnoxColor.Accent.copy(alpha = 0.18f) else AnoxColor.Raised,
-                borderColor = if (active) AnoxColor.Accent.copy(alpha = 0.7f) else AnoxColor.Hairline,
-                radius = 999.dp,
-                selected = active,
-                role = SurfaceRoleKind.Control,
-            )
+            .clip(CircleShape)
+            .background(fill, CircleShape)
+            .border(width = if (active) 1.dp else 0.75.dp, color = rim, shape = CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

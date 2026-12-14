@@ -36,8 +36,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
@@ -184,6 +187,9 @@ class AnoxClient {
 
     private val _screenFrame = MutableStateFlow<ScreenFrameData?>(null)
     val screenFrame: StateFlow<ScreenFrameData?> = _screenFrame.asStateFlow()
+
+    private val _screenInputFocus = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val screenInputFocus: SharedFlow<Unit> = _screenInputFocus.asSharedFlow()
 
     private data class IncomingFileSink(
         val id: String,
@@ -814,6 +820,7 @@ class AnoxClient {
         quality: Int = 78,
         fps: Int = 30,
     ) {
+        _screenFrame.value = null
         enqueueControl(
             JSONObject()
                 .put("type", "screen_stream_start")
@@ -825,6 +832,7 @@ class AnoxClient {
     }
 
     fun stopScreenStream() {
+        _screenFrame.value = null
         enqueueControl(JSONObject().put("type", "screen_stream_stop"))
     }
 
@@ -1259,6 +1267,12 @@ class AnoxClient {
                             val b64 = if (frame.isNull("png_b64")) null else frame.optString("png_b64")
                             _clipboardImage.value = b64?.takeIf { it.isNotEmpty() }?.let {
                                 runCatching { AnoxCrypto.base64Decode(it) }.getOrNull()
+                            }
+                        }
+
+                        "screen_input_focus" -> {
+                            if (frame.optBoolean("editable", false)) {
+                                _screenInputFocus.tryEmit(Unit)
                             }
                         }
 

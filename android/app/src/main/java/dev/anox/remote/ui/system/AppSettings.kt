@@ -107,10 +107,11 @@ data class AppSettings(
                 MotionLevel.Full
             }
             if (!prefs.getBoolean(PREF_ORIENTATION_MIGRATED, false)) {
-                prefs.edit()
-                    .putBoolean(PREF_ORIENTATION_MIGRATED, true)
-                    .putBoolean(PREF_LOCK_PORTRAIT, false)
-                    .apply()
+                val editor = prefs.edit().putBoolean(PREF_ORIENTATION_MIGRATED, true)
+                if (!prefs.contains(PREF_LOCK_PORTRAIT)) {
+                    editor.putBoolean(PREF_LOCK_PORTRAIT, false)
+                }
+                editor.apply()
             }
             return AppSettings(
                 keepScreenOn = prefs.getBoolean(PREF_KEEP_SCREEN, false),

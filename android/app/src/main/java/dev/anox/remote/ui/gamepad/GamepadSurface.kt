@@ -62,6 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.anox.remote.net.AnoxClient
 import dev.anox.remote.ui.Tactile
 import dev.anox.remote.ui.icons.DockMenuIcon
@@ -76,7 +79,8 @@ import dev.anox.remote.ui.theme.anoxSurface
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val BTN_A = 1 shl 0
 private const val BTN_B = 1 shl 1
@@ -113,8 +117,10 @@ fun GamepadSurface(
     val context = LocalContext.current
     val vigemAvailable by client.vigemAvailable.collectAsState()
     val chromePadding = LocalAnoxContentPadding.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var mode by remember { mutableStateOf(ControllerMode.Auto) }
+    var appResumed by remember { mutableStateOf(true) }
     var gyroAim by remember { mutableStateOf(false) }
     var sprintLatched by remember { mutableStateOf(false) }
     var wasdMouseAimPad by remember { mutableStateOf(true) }
@@ -127,16 +133,43 @@ fun GamepadSurface(
     var lt by remember { mutableFloatStateOf(0f) }
     var rt by remember { mutableFloatStateOf(0f) }
     val gyroState = remember { FloatArray(2) }
+    val wakeChannel = remember { Channel<Unit>(Channel.CONFLATED) }
 
     fun setBit(bit: Int, down: Boolean) {
         buttonsMask = if (down) buttonsMask or bit else buttonsMask and bit.inv()
+        wakeChannel.trySend(Unit)
     }
 
     val effectiveMask = if (sprintLatched) buttonsMask or BTN_L3 else buttonsMask
 
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> appResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    appResumed = false
+                    buttonsMask = 0
+                    sprintLatched = false
+                    lx = 0f
+                    ly = 0f
+                    rx = 0f
+                    ry = 0f
+                    lt = 0f
+                    rt = 0f
+                    gyroState[0] = 0f
+                    gyroState[1] = 0f
+                    if (connected) client.releaseGamepad()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     // Gyro aim updates FloatArray without forcing 60 Hz UI recompositions
-    DisposableEffect(gyroAim, connected, context) {
-        if (!gyroAim || !connected) {
+    DisposableEffect(gyroAim, connected, appResumed, context) {
+        if (!gyroAim || !connected || !appResumed) {
             gyroState[0] = 0f
             gyroState[1] = 0f
             return@DisposableEffect onDispose { }
@@ -163,9 +196,13 @@ fun GamepadSurface(
         }
     }
 
-    // Coalesced ~60 Hz sender transmitting quantized diffs
-    LaunchedEffect(connected) {
-        if (!connected) {
+    LaunchedEffect(mode, sprintLatched) {
+        wakeChannel.trySend(Unit)
+    }
+
+    // Event-woken + 60 Hz coalesced sender: transmits digital edges immediately without losing short taps
+    LaunchedEffect(connected, appResumed) {
+        if (!connected || !appResumed) {
             buttonsMask = 0
             sprintLatched = false
             lx = 0f
@@ -174,6 +211,7 @@ fun GamepadSurface(
             ry = 0f
             lt = 0f
             rt = 0f
+            if (connected) client.releaseGamepad()
             return@LaunchedEffect
         }
         var lastSentKey: String? = null
@@ -201,7 +239,7 @@ fun GamepadSurface(
                     rt = rt,
                 )
             }
-            delay(16)
+            withTimeoutOrNull(16) { wakeChannel.receive() }
         }
     }
 
@@ -832,14 +870,60 @@ private fun WasdKeyboardPadLayout(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Aim Surface
+                            // Aim Surface (WASD + Mouse Aim) or Arrow Utility Pad (Arrows mode)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (!arrows && mouseAimPad) {
+                                if (arrows) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            MomentaryKeyCap(
+                                                label = "ESC",
+                                                pressed = (buttonsMask and BTN_START) != 0,
+                                                haptics = haptics,
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                onChange = { onSetBit(BTN_START, it) },
+                                            )
+                                            MomentaryKeyCap(
+                                                label = "BKSP",
+                                                pressed = (buttonsMask and BTN_BACK) != 0,
+                                                haptics = haptics,
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                onChange = { onSetBit(BTN_BACK, it) },
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            MomentaryKeyCap(
+                                                label = "Q",
+                                                pressed = lt > 0.35f,
+                                                haptics = haptics,
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                onChange = onLt,
+                                            )
+                                            MomentaryKeyCap(
+                                                label = "ENTER",
+                                                pressed = rt > 0.35f,
+                                                accented = true,
+                                                haptics = haptics,
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                onChange = onRt,
+                                            )
+                                        }
+                                    }
+                                } else if (mouseAimPad) {
                                     MouseAimPad(
                                         connected = connected,
                                         client = client,
@@ -852,10 +936,8 @@ private fun WasdKeyboardPadLayout(
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         AnalogThumbstick("AIM", 122.dp, haptics, onCamStick)
-                                        if (!arrows) {
-                                            MicroActionPill("Mouse Pad", false, haptics) {
-                                                if (it) onToggleAimMode()
-                                            }
+                                        MicroActionPill("Mouse Pad", false, haptics) {
+                                            if (it) onToggleAimMode()
                                         }
                                     }
                                 }
@@ -1042,14 +1124,50 @@ private fun WasdKeyboardPadLayout(
                 }
             }
 
-            // Bottom Precision Look / Aim Surface
+            // Bottom Precision Look / Aim Surface or Arrow Utility Keys
             Box(
                 modifier = Modifier
                     .weight(0.85f)
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                if (!arrows && mouseAimPad) {
+                if (arrows) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MomentaryKeyCap(
+                            label = "Q",
+                            pressed = lt > 0.35f,
+                            haptics = haptics,
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            onChange = onLt,
+                        )
+                        MomentaryKeyCap(
+                            label = "E",
+                            pressed = (buttonsMask and BTN_RB) != 0,
+                            haptics = haptics,
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            onChange = { onSetBit(BTN_RB, it) },
+                        )
+                        MomentaryKeyCap(
+                            label = "ESC",
+                            pressed = (buttonsMask and BTN_START) != 0,
+                            haptics = haptics,
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            onChange = { onSetBit(BTN_START, it) },
+                        )
+                        MomentaryKeyCap(
+                            label = "ENTER",
+                            pressed = rt > 0.35f,
+                            accented = true,
+                            haptics = haptics,
+                            modifier = Modifier.weight(1.3f).height(52.dp),
+                            onChange = onRt,
+                        )
+                    }
+                } else if (mouseAimPad) {
                     MouseAimPad(
                         connected = connected,
                         client = client,
@@ -1063,11 +1181,9 @@ private fun WasdKeyboardPadLayout(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AnalogThumbstick("LOOK", 122.dp, haptics, onCamStick)
-                        if (!arrows) {
-                            PadIconChip("Aim Pad", false) {
-                                haptics.key()
-                                onToggleAimMode()
-                            }
+                        PadIconChip("Aim Pad", false) {
+                            haptics.key()
+                            onToggleAimMode()
                         }
                     }
                 }

@@ -504,18 +504,25 @@ where
     let mut keyboard = KeyInjector::new();
     let mut zoom = ZoomInjector::new();
     let mut gamepad = GamepadEngine::new();
-    let mut touch_injector = Injector::new();
+    let mut touch_guard = ScreenTouchGuard {
+        injector: Injector::new(),
+        state: anox_platform::screen::ScreenTouchState::default(),
+    };
     let mut touch_monitors = anox_platform::monitors();
+    let (input_focus_tx, mut input_focus_rx) = mpsc::channel::<bool>(4);
+    let input_probe_gen = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let mut cam_interval = tokio::time::interval(Duration::from_millis(16));
     cam_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut gamepad_cam_active = false;
+    let mut screen_streaming_active = false;
+    let mut active_screen_rev: u64 = 0;
 
     let screen_state = Arc::new((
         std::sync::Mutex::new(ScreenStreamCfg::default()),
         std::sync::Condvar::new(),
     ));
     let (screen_tx, mut screen_rx) =
-        mpsc::channel::<(anox_platform::screen::CapturedScreen, u32)>(2);
+        mpsc::channel::<(anox_platform::screen::CapturedScreen, u32, u64)>(2);
     let screen_state_bg = Arc::clone(&screen_state);
     let screen_thread = std::thread::Builder::new()
         .name("anox-screen".into())
@@ -543,10 +550,14 @@ where
                     *guard
                 };
 
-                // Backpressure: wait briefly only if pipeline is full
-                let Ok(permit) = screen_tx.try_reserve() else {
-                    std::thread::sleep(Duration::from_millis(4));
-                    continue;
+                // Exit promptly if session receiver dropped; throttle only on backpressure
+                let permit = match screen_tx.try_reserve() {
+                    Ok(p) => p,
+                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => break,
+                    Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                        std::thread::sleep(Duration::from_millis(4));
+                        continue;
+                    }
                 };
 
                 if capturer.is_none() {
@@ -569,7 +580,7 @@ where
 
                 if let Some(frame) = cap_res {
                     seq = seq.wrapping_add(1);
-                    permit.send((frame, seq));
+                    permit.send((frame, seq, cfg.revision));
                 } else {
                     drop(permit);
                 }
@@ -589,6 +600,9 @@ where
         })
         .ok();
     let mut screen_packet_buf: Vec<u8> = Vec::with_capacity(128 * 1024);
+    let mut screen_guard = ScreenWorkerGuard {
+        state: Arc::clone(&screen_state),
+    };
 
     let mut peer_guard = PeerGuard {
         state: Arc::clone(&state),
@@ -606,30 +620,10 @@ where
 
     loop {
         tokio::select! {
-            _ = cam_interval.tick(), if gamepad_cam_active => {
-                gamepad.tick_camera();
-            }
-
-            Some((frame, seq)) = screen_rx.recv() => {
-                // Binary 0x02 ScreenFrame: zero Base64 / zero JSON allocation overhead
-                let body_len = 10 + frame.jpeg.len();
-                if let Ok(len_u32) = u32::try_from(body_len) {
-                    screen_packet_buf.clear();
-                    screen_packet_buf.reserve(4 + body_len);
-                    screen_packet_buf.extend_from_slice(&len_u32.to_be_bytes());
-                    screen_packet_buf.push(0x02);
-                    screen_packet_buf.push((frame.monitor_index.min(255)) as u8);
-                    screen_packet_buf.extend_from_slice(&(frame.width.min(u16::MAX as u32) as u16).to_be_bytes());
-                    screen_packet_buf.extend_from_slice(&(frame.height.min(u16::MAX as u32) as u16).to_be_bytes());
-                    screen_packet_buf.extend_from_slice(&seq.to_be_bytes());
-                    screen_packet_buf.extend_from_slice(&frame.jpeg);
-                    writer.write_all(&screen_packet_buf).await?;
-                    writer.flush().await?;
-                }
-            }
+            biased;
 
             frame = frames_rx.recv() => {
-                // `None` from the channel, or the sentinel after EOF, ends the session.
+                // Prioritize incoming input/stop commands ahead of screen frame writes
                 let Some(Some(frame)) = frame else {
                     break;
                 };
@@ -1237,9 +1231,7 @@ where
                             lt,
                             rt,
                         });
-                        let uses_mouse_cam = matches!(profile, GamepadProfile::WasdMouse)
-                            || (matches!(profile, GamepadProfile::Auto) && !is_vigem_available());
-                        gamepad_cam_active = uses_mouse_cam && (rx.abs() > 0.12 || ry.abs() > 0.12);
+                        gamepad_cam_active = gamepad.uses_mouse_camera();
                         None
                     }
                     ClientFrame::GamepadRelease => {
@@ -1254,6 +1246,8 @@ where
                         fps,
                     } => {
                         touch_monitors = anox_platform::monitors();
+                        touch_guard.state.release_if_held(&mut touch_guard.injector);
+                        screen_streaming_active = true;
                         if let Ok(mut cfg) = screen_state.0.lock() {
                             cfg.active = true;
                             cfg.monitor_index = monitor_index;
@@ -1261,13 +1255,19 @@ where
                             cfg.quality = quality.clamp(35, 92);
                             cfg.fps = fps.clamp(4, 60);
                             cfg.revision = cfg.revision.wrapping_add(1);
+                            active_screen_rev = cfg.revision;
                         }
+                        while screen_rx.try_recv().is_ok() {}
                         screen_state.1.notify_all();
                         None
                     }
                     ClientFrame::ScreenStreamStop => {
+                        screen_streaming_active = false;
+                        touch_guard.state.release_if_held(&mut touch_guard.injector);
                         if let Ok(mut cfg) = screen_state.0.lock() {
                             cfg.active = false;
+                            cfg.revision = cfg.revision.wrapping_add(1);
+                            active_screen_rev = cfg.revision;
                         }
                         while screen_rx.try_recv().is_ok() {}
                         screen_state.1.notify_all();
@@ -1279,17 +1279,44 @@ where
                         norm_y,
                         action,
                     } => {
-                        if action != "move" || touch_monitors.is_empty() {
-                            touch_monitors = anox_platform::monitors();
+                        if action != "probe" {
+                            if action != "move" || touch_monitors.is_empty() {
+                                touch_monitors = anox_platform::monitors();
+                            }
+                            anox_platform::screen::apply_screen_touch_tracked(
+                                &mut touch_guard.injector,
+                                &mut touch_guard.state,
+                                &touch_monitors,
+                                monitor_index,
+                                norm_x,
+                                norm_y,
+                                &action,
+                            );
                         }
-                        anox_platform::screen::apply_screen_touch_with_monitors(
-                            &mut touch_injector,
-                            &touch_monitors,
-                            monitor_index,
-                            norm_x,
-                            norm_y,
-                            &action,
-                        );
+                        if action == "tap" || action == "probe" {
+                            let probe_id = input_probe_gen
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                + 1;
+                            let gen_ref = Arc::clone(&input_probe_gen);
+                            let tx = input_focus_tx.clone();
+                            tokio::spawn(async move {
+                                tokio::time::sleep(Duration::from_millis(45)).await;
+                                if gen_ref.load(std::sync::atomic::Ordering::Relaxed) != probe_id {
+                                    return;
+                                }
+                                if let Ok(Ok(true)) = tokio::time::timeout(
+                                    Duration::from_millis(120),
+                                    tokio::task::spawn_blocking(
+                                        anox_platform::screen::is_focused_input_editable,
+                                    ),
+                                )
+                                .await
+                                    && gen_ref.load(std::sync::atomic::Ordering::Relaxed) == probe_id
+                                {
+                                    let _ = tx.try_send(true);
+                                }
+                            });
+                        }
                         None
                     }
                 };
@@ -1340,6 +1367,39 @@ where
                 }
             }
 
+            Some(editable) = input_focus_rx.recv() => {
+                write_frame(&mut writer, &ServerFrame::ScreenInputFocus { editable }).await?;
+            }
+
+            _ = cam_interval.tick(), if gamepad_cam_active => {
+                gamepad.tick_camera();
+            }
+
+            Some((frame, seq, rev)) = screen_rx.recv() => {
+                if !screen_streaming_active || rev != active_screen_rev || frame.jpeg.is_empty() {
+                    continue;
+                }
+                // Binary 0x02 ScreenFrame: zero Base64 / zero JSON allocation overhead
+                let body_len = 10 + frame.jpeg.len();
+                if let Ok(len_u32) = u32::try_from(body_len) {
+                    screen_packet_buf.clear();
+                    screen_packet_buf.reserve(4 + body_len);
+                    screen_packet_buf.extend_from_slice(&len_u32.to_be_bytes());
+                    screen_packet_buf.push(0x02);
+                    screen_packet_buf.push((frame.monitor_index.min(255)) as u8);
+                    screen_packet_buf.extend_from_slice(&(frame.width.min(u16::MAX as u32) as u16).to_be_bytes());
+                    screen_packet_buf.extend_from_slice(&(frame.height.min(u16::MAX as u32) as u16).to_be_bytes());
+                    screen_packet_buf.extend_from_slice(&seq.to_be_bytes());
+                    screen_packet_buf.extend_from_slice(&frame.jpeg);
+                    tokio::time::timeout(Duration::from_secs(4), async {
+                        writer.write_all(&screen_packet_buf).await?;
+                        writer.flush().await
+                    })
+                    .await
+                    .context("screen frame write timed out")??;
+                }
+            }
+
             _ = state.wait_disconnect_signal(), if peer_guard.session_gen != 0 => {
                 if state.is_session_revoked(peer_guard.session_gen) {
                     info!(%peer, "client disconnected by host control center");
@@ -1349,11 +1409,7 @@ where
         }
     }
 
-    if let Ok(mut cfg) = screen_state.0.lock() {
-        cfg.active = false;
-        cfg.stop = true;
-    }
-    screen_state.1.notify_all();
+    screen_guard.stop_now();
     drop(screen_rx);
     if let Some(handle) = screen_thread {
         let _ = tokio::task::spawn_blocking(move || {
@@ -1362,10 +1418,42 @@ where
         .await;
     }
     reader_task.abort();
+    touch_guard.state.release_if_held(&mut touch_guard.injector);
     gamepad.release_all();
     zoom.release_all();
     debug!(%peer, "client disconnected");
     Ok(())
+}
+
+struct ScreenTouchGuard {
+    injector: Injector,
+    state: anox_platform::screen::ScreenTouchState,
+}
+
+impl Drop for ScreenTouchGuard {
+    fn drop(&mut self) {
+        self.state.release_if_held(&mut self.injector);
+    }
+}
+
+struct ScreenWorkerGuard {
+    state: Arc<(std::sync::Mutex<ScreenStreamCfg>, std::sync::Condvar)>,
+}
+
+impl ScreenWorkerGuard {
+    fn stop_now(&mut self) {
+        if let Ok(mut cfg) = self.state.0.lock() {
+            cfg.active = false;
+            cfg.stop = true;
+        }
+        self.state.1.notify_all();
+    }
+}
+
+impl Drop for ScreenWorkerGuard {
+    fn drop(&mut self) {
+        self.stop_now();
+    }
 }
 
 #[derive(Clone, Copy)]

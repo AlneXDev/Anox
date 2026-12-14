@@ -13,7 +13,9 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_INVALID_CALL,
     DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1, IDXGIOutput1,
@@ -21,8 +23,8 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GetDC, HALFTONE, HDC, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
-    SetBrushOrgEx, SetStretchBltMode, StretchBlt,
+    DeleteDC, DeleteObject, GdiFlush, GetDC, HALFTONE, HDC, HGDIOBJ, ReleaseDC, SRCCOPY,
+    SelectObject, SetBrushOrgEx, SetStretchBltMode, StretchBlt,
 };
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
@@ -33,13 +35,20 @@ use windows::Win32::System::Com::StructuredStorage::{
     CreateStreamOnHGlobal, GetHGlobalFromStream, IPropertyBag2, PROPBAG2,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, IStream,
-    STATFLAG_NONAME, STATSTG,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    IStream, STATFLAG_NONAME, STATSTG,
 };
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationTextEditPattern, IUIAutomationValuePattern,
+    UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+    UIA_CustomControlTypeId, UIA_TextEditPatternId, UIA_ValuePatternId,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, GetCursorInfo, GetIconInfo, ICONINFO,
+    CURSOR_SHOWING, CURSORINFO, DI_NORMAL, DrawIconEx, GUI_CARETBLINKING, GUITHREADINFO,
+    GetClassNameW, GetCursorInfo, GetForegroundWindow, GetGUIThreadInfo, GetIconInfo,
+    GetWindowLongW, GetWindowThreadProcessId, GWL_STYLE, ICONINFO,
 };
 use windows::core::Interface;
 
@@ -165,6 +174,10 @@ impl DxgiMonitorDup {
                     continue;
                 };
                 let dup_desc = unsafe { dup.GetDesc() };
+                if dup_desc.Rotation != DXGI_MODE_ROTATION_IDENTITY {
+                    // Rotated outputs use GDI StretchBlt cleanly in desktop coordinates.
+                    continue;
+                }
                 let src_w = dup_desc.ModeDesc.Width.max(1);
                 let src_h = dup_desc.ModeDesc.Height.max(1);
 
@@ -258,6 +271,9 @@ impl DxgiMonitorDup {
                 unsafe {
                     let _ = self.dup.ReleaseFrame();
                 }
+                if has_image && !copied {
+                    return Err(true);
+                }
                 Ok(copied)
             }
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
@@ -303,9 +319,10 @@ pub fn scaled_dimensions(src_w: i32, src_h: i32, max_width: u32) -> (u32, u32) {
 /// 2) Crisp fixed-point bilinear downscaler + live cursor overlay
 /// 3) Windows native SIMD WIC JPEG encoder (falls back to `image` crate if WIC unavailable)
 pub struct ScreenCapturer {
-    screen_dc: ScreenDcGuard,
-    mem_dc: MemDcGuard,
+    // Drop order: DIB unselects from mem_dc BEFORE DeleteDC; COM interfaces drop BEFORE CoUninitialize.
     dib: Option<ReusableDib>,
+    mem_dc: MemDcGuard,
+    screen_dc: ScreenDcGuard,
     wic_factory: Option<IWICImagingFactory>,
     dxgi: Option<DxgiMonitorDup>,
     dxgi_cooldown: u8,
@@ -314,13 +331,12 @@ pub struct ScreenCapturer {
     last_cursor_sig: u64,
     last_revision: u64,
     last_sent_at: std::time::Instant,
+    _com: ComMtaGuard,
 }
 
 impl ScreenCapturer {
     pub fn new() -> Result<Self, String> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        let com = ComMtaGuard::init();
         let wic_factory = unsafe {
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()
         };
@@ -335,9 +351,9 @@ impl ScreenCapturer {
         }
 
         Ok(Self {
-            screen_dc,
-            mem_dc,
             dib: None,
+            mem_dc,
+            screen_dc,
             wic_factory,
             dxgi: None,
             dxgi_cooldown: 0,
@@ -348,6 +364,7 @@ impl ScreenCapturer {
             last_sent_at: std::time::Instant::now()
                 .checked_sub(std::time::Duration::from_secs(10))
                 .unwrap_or_else(std::time::Instant::now),
+            _com: com,
         })
     }
 
@@ -387,6 +404,12 @@ impl ScreenCapturer {
                 return Err("CreateDIBSection returned null buffer".into());
             }
             let prev = unsafe { SelectObject(self.mem_dc.0, HGDIOBJ(hbm.0)) };
+            if prev.is_invalid() {
+                unsafe {
+                    let _ = DeleteObject(HGDIOBJ(hbm.0));
+                }
+                return Err("SelectObject failed for DIB".into());
+            }
             self.dib = Some(ReusableDib {
                 mem_dc: self.mem_dc.0,
                 hbm: HGDIOBJ(hbm.0),
@@ -436,7 +459,7 @@ impl ScreenCapturer {
         let mut desktop_changed = force;
 
         if let Some(dup) = self.dxgi.as_mut() {
-            match dup.acquire_desktop(if dup.has_frame { 2 } else { 25 }) {
+            match dup.acquire_desktop(if dup.has_frame { 2 } else { 4 }) {
                 Ok(updated) => {
                     used_dxgi = true;
                     if updated {
@@ -473,10 +496,10 @@ impl ScreenCapturer {
         }
 
         if !used_dxgi {
-            unsafe {
+            let blt_ok = unsafe {
                 let _ = SetStretchBltMode(self.mem_dc.0, HALFTONE);
                 let _ = SetBrushOrgEx(self.mem_dc.0, 0, 0, None);
-                let _ = StretchBlt(
+                let ok = StretchBlt(
                     self.mem_dc.0,
                     0,
                     0,
@@ -488,7 +511,13 @@ impl ScreenCapturer {
                     mon.width,
                     mon.height,
                     SRCCOPY,
-                );
+                )
+                .as_bool();
+                let _ = GdiFlush();
+                ok
+            };
+            if !blt_ok {
+                return Err("StretchBlt failed".into());
             }
             self.last_cursor_sig = draw_cursor_overlay(self.mem_dc.0, &mon, dst_w, dst_h);
         }
@@ -500,7 +529,9 @@ impl ScreenCapturer {
         let px_count = (dst_w as usize) * (dst_h as usize);
         let encoded_wic = self.wic_factory.as_ref().is_some_and(|f| {
             // Fast path: encode directly from 32bpp BGRA/BGR slice without copying to 24bpp
-            if encode_jpeg_wic_32bpp(f, bgra, dst_w, dst_h, q, &mut self.jpeg).is_ok() {
+            if encode_jpeg_wic_32bpp(f, bgra, dst_w, dst_h, q, &mut self.jpeg).is_ok()
+                && !self.jpeg.is_empty()
+            {
                 return true;
             }
             // Fallback 24bpp packed BGR if driver doesn't expose 32bppBGR on WIC JPEG
@@ -516,6 +547,7 @@ impl ScreenCapturer {
                 dst[2] = src[2];
             }
             encode_jpeg_wic(f, &self.rgb_fallback, dst_w, dst_h, q, &mut self.jpeg).is_ok()
+                && !self.jpeg.is_empty()
         });
 
         if !encoded_wic {
@@ -534,6 +566,9 @@ impl ScreenCapturer {
             let mut enc = JpegEncoder::new_with_quality(&mut self.jpeg, q);
             enc.encode(&self.rgb_fallback, dst_w, dst_h, image::ExtendedColorType::Rgb8)
                 .map_err(|e| format!("jpeg encode failed: {e}"))?;
+        }
+        if self.jpeg.is_empty() {
+            return Err("jpeg encode produced empty output".into());
         }
 
         self.last_revision = revision;
@@ -638,13 +673,17 @@ fn encode_jpeg_wic_fmt(
         let mut stat = STATSTG::default();
         stream.Stat(&mut stat, STATFLAG_NONAME)?;
         let byte_len = stat.cbSize as usize;
+        if byte_len == 0 {
+            return Err(windows::core::Error::from_thread());
+        }
         let hglobal = GetHGlobalFromStream(&stream)?;
         let ptr = GlobalLock(hglobal);
-        if !ptr.is_null() && byte_len > 0 {
-            let slice = std::slice::from_raw_parts(ptr as *const u8, byte_len);
-            out.clear();
-            out.extend_from_slice(slice);
+        if ptr.is_null() {
+            return Err(windows::core::Error::from_thread());
         }
+        let slice = std::slice::from_raw_parts(ptr as *const u8, byte_len);
+        out.clear();
+        out.extend_from_slice(slice);
         let _ = GlobalUnlock(hglobal);
     }
     Ok(())
@@ -731,6 +770,14 @@ pub fn capture_monitor_jpeg(
         .ok_or_else(|| "empty capture".to_string())
 }
 
+fn cursor_sig_for(ci: &CURSORINFO, mon: &Monitor, dst_w: u32, dst_h: u32) -> u64 {
+    let sx = (dst_w as f32) / (mon.width.max(1) as f32);
+    let sy = (dst_h as f32) / (mon.height.max(1) as f32);
+    let dx = ((ci.ptScreenPos.x - mon.x) as f32 * sx).round() as i32;
+    let dy = ((ci.ptScreenPos.y - mon.y) as f32 * sy).round() as i32;
+    ((dx as u64) << 32) ^ (dy as u64 & 0xffff_ffff) ^ (ci.hCursor.0 as usize as u64)
+}
+
 fn query_cursor_sig(mon: &Monitor, dst_w: u32, dst_h: u32) -> u64 {
     let mut ci = CURSORINFO {
         cbSize: size_of::<CURSORINFO>() as u32,
@@ -749,11 +796,7 @@ fn query_cursor_sig(mon: &Monitor, dst_w: u32, dst_h: u32) -> u64 {
     {
         return 0;
     }
-    let sx = (dst_w as f32) / (mon.width.max(1) as f32);
-    let sy = (dst_h as f32) / (mon.height.max(1) as f32);
-    let dx = ((ci.ptScreenPos.x - mon.x) as f32 * sx).round() as i32;
-    let dy = ((ci.ptScreenPos.y - mon.y) as f32 * sy).round() as i32;
-    ((dx as u64) << 32) ^ (dy as u64 & 0xffff_ffff) ^ (ci.hCursor.0 as usize as u64)
+    cursor_sig_for(&ci, mon, dst_w, dst_h)
 }
 
 fn draw_cursor_overlay(mem_dc: HDC, mon: &Monitor, dst_w: u32, dst_h: u32) -> u64 {
@@ -774,6 +817,7 @@ fn draw_cursor_overlay(mem_dc: HDC, mon: &Monitor, dst_w: u32, dst_h: u32) -> u6
     {
         return 0;
     }
+    let sig = cursor_sig_for(&ci, mon, dst_w, dst_h);
 
     let mut hot_x = 0i32;
     let mut hot_y = 0i32;
@@ -813,19 +857,40 @@ fn draw_cursor_overlay(mem_dc: HDC, mon: &Monitor, dst_w: u32, dst_h: u32) -> u6
         );
     }
 
-    ((dx as u64) << 32) ^ (dy as u64 & 0xffff_ffff) ^ (ci.hCursor.0 as usize as u64)
+    sig
 }
 
-/// Maps normalized `(0..1, 0..1)` coordinates inside `monitor_index` against `list` to virtual
-/// desktop coordinates, moves the cursor there, and runs `"move"`, `"down"`, `"up"`, `"tap"`, or `"right_tap"`.
-pub fn apply_screen_touch_with_monitors(
+#[derive(Default)]
+pub struct ScreenTouchState {
+    left_down: bool,
+}
+
+impl ScreenTouchState {
+    pub fn release_if_held(&mut self, injector: &mut Injector) {
+        if self.left_down {
+            self.left_down = false;
+            injector.apply(&[InputEvent::Button {
+                button: Button::Left,
+                pressed: false,
+            }]);
+        }
+    }
+}
+
+/// Stateful variant of `apply_screen_touch_with_monitors` tracking left button state so stop /
+/// disconnect cleanup can guarantee no stuck button-down state.
+pub fn apply_screen_touch_tracked(
     injector: &mut Injector,
+    touch_state: &mut ScreenTouchState,
     list: &[Monitor],
     monitor_index: usize,
     norm_x: f32,
     norm_y: f32,
     action: &str,
 ) {
+    if action == "probe" {
+        return;
+    }
     let Some((_, mon)) = pick_monitor(list, monitor_index) else {
         return;
     };
@@ -845,18 +910,19 @@ pub fn apply_screen_touch_with_monitors(
 
     match action {
         "down" => {
-            injector.apply(&[InputEvent::Button {
-                button: Button::Left,
-                pressed: true,
-            }]);
+            if !touch_state.left_down {
+                touch_state.left_down = true;
+                injector.apply(&[InputEvent::Button {
+                    button: Button::Left,
+                    pressed: true,
+                }]);
+            }
         }
         "up" => {
-            injector.apply(&[InputEvent::Button {
-                button: Button::Left,
-                pressed: false,
-            }]);
+            touch_state.release_if_held(injector);
         }
         "tap" => {
+            touch_state.release_if_held(injector);
             injector.apply(&[
                 InputEvent::Button {
                     button: Button::Left,
@@ -884,6 +950,20 @@ pub fn apply_screen_touch_with_monitors(
     }
 }
 
+/// Maps normalized `(0..1, 0..1)` coordinates inside `monitor_index` against `list` to virtual
+/// desktop coordinates, moves the cursor there, and runs `"move"`, `"down"`, `"up"`, `"tap"`, or `"right_tap"`.
+pub fn apply_screen_touch_with_monitors(
+    injector: &mut Injector,
+    list: &[Monitor],
+    monitor_index: usize,
+    norm_x: f32,
+    norm_y: f32,
+    action: &str,
+) {
+    let mut dummy = ScreenTouchState::default();
+    apply_screen_touch_tracked(injector, &mut dummy, list, monitor_index, norm_x, norm_y, action);
+}
+
 pub fn apply_screen_touch(
     injector: &mut Injector,
     monitor_index: usize,
@@ -893,6 +973,117 @@ pub fn apply_screen_touch(
 ) {
     let mons = monitors();
     apply_screen_touch_with_monitors(injector, &mons, monitor_index, norm_x, norm_y, action);
+}
+
+struct ComMtaGuard(bool);
+
+impl ComMtaGuard {
+    fn init() -> Self {
+        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        Self(hr.is_ok())
+    }
+}
+
+impl Drop for ComMtaGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Returns true if the currently focused Windows UI element (after a tap/click) is an editable
+/// text input field where a software keyboard should appear automatically.
+pub fn is_focused_input_editable() -> bool {
+    let gui_info = unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() {
+            None
+        } else {
+            let tid = GetWindowThreadProcessId(fg, None);
+            if tid == 0 {
+                None
+            } else {
+                let mut gui = GUITHREADINFO {
+                    cbSize: size_of::<GUITHREADINFO>() as u32,
+                    ..zeroed()
+                };
+                if GetGUIThreadInfo(tid, &mut gui).is_ok() {
+                    Some(gui)
+                } else {
+                    None
+                }
+            }
+        }
+    };
+
+    let caret_blinking = gui_info.as_ref().is_some_and(|g| {
+        (g.flags & GUI_CARETBLINKING) != Default::default()
+            && !g.hwndCaret.is_invalid()
+            && g.rcCaret.bottom > g.rcCaret.top
+    });
+
+    if let Some(ref gui) = gui_info
+        && !gui.hwndFocus.is_invalid()
+    {
+        let mut buf = [0u16; 64];
+        let len = unsafe { GetClassNameW(gui.hwndFocus, &mut buf) };
+        if len > 0 {
+            let cls = String::from_utf16_lossy(&buf[..len as usize]);
+            if matches!(
+                cls.as_str(),
+                "Edit" | "RICHEDIT50W" | "RichEdit20W" | "RichEditD2DPT" | "Scintilla"
+            ) {
+                const ES_READONLY_MASK: i32 = 0x0800;
+                let style = unsafe { GetWindowLongW(gui.hwndFocus, GWL_STYLE) };
+                return (style & ES_READONLY_MASK) == 0;
+            }
+        }
+    }
+
+    let _com = ComMtaGuard::init();
+    if let Ok(uia) =
+        unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+        && let Ok(el) = unsafe { uia.GetFocusedElement() }
+    {
+        let enabled = unsafe { el.CurrentIsEnabled() }.is_ok_and(|b| b.as_bool());
+        if !enabled {
+            return false;
+        }
+        if let Ok(ctrl) = unsafe { el.CurrentControlType() } {
+            let is_readonly_value = unsafe {
+                el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            }
+            .ok()
+            .and_then(|vp| unsafe { vp.CurrentIsReadOnly() }.ok())
+            .map(|b| b.as_bool());
+
+            if ctrl == UIA_EditControlTypeId {
+                return is_readonly_value != Some(true);
+            }
+            if ctrl == UIA_ComboBoxControlTypeId {
+                return is_readonly_value == Some(false);
+            }
+            if ctrl == UIA_DocumentControlTypeId || ctrl == UIA_CustomControlTypeId {
+                if unsafe {
+                    el.GetCurrentPatternAs::<IUIAutomationTextEditPattern>(UIA_TextEditPatternId)
+                }
+                .is_ok()
+                {
+                    return is_readonly_value != Some(true);
+                }
+                if is_readonly_value == Some(false) {
+                    return true;
+                }
+                if ctrl == UIA_DocumentControlTypeId && caret_blinking {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    caret_blinking
 }
 
 #[cfg(test)]

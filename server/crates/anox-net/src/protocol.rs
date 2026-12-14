@@ -430,6 +430,9 @@ pub enum ServerFrame {
         seq: u64,
         jpeg_b64: String,
     },
+    ScreenInputFocus {
+        editable: bool,
+    },
     Error {
         message: String,
     },

@@ -72,6 +72,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -401,6 +402,10 @@ fun TouchpadScreen(
         miniDockOpen = false
     }
 
+    LaunchedEffect(appSettings.lockPortrait) {
+        preferLandscape = null
+    }
+
     LaunchedEffect(preferLandscape) {
         onOrientationOverride(
             when (preferLandscape) {
@@ -416,8 +421,14 @@ fun TouchpadScreen(
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val imeVisible = imeBottom > navBottom + 24.dp
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val navInsets = WindowInsets.navigationBars
+    val imeVisible by remember(density) {
+        derivedStateOf {
+            imeInsets.getBottom(density) > navInsets.getBottom(density) + with(density) { 24.dp.roundToPx() }
+        }
+    }
     val layoutDir = androidx.compose.ui.platform.LocalLayoutDirection.current
     val cutoutPad = WindowInsets.displayCutout.asPaddingValues()
     val cutoutStart = if (isLandscape) cutoutPad.calculateLeftPadding(layoutDir) else 0.dp
@@ -477,7 +488,7 @@ fun TouchpadScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .recordGlassBackdrop(
-                        state = backdropState,
+                        state = if (surface == Surface.Screen || surface == Surface.Gamepad) null else backdropState,
                         isChromeBackdrop = true,
                         blurSigmaDp = 20f,
                     ),

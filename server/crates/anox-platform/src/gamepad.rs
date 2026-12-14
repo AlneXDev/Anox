@@ -72,7 +72,7 @@ pub fn is_vigem_available() -> bool {
 
 pub struct GamepadEngine {
     vigem: Option<Xbox360Wired<VigemClient>>,
-    vigem_tried: bool,
+    vigem_retry_at: Option<Instant>,
     held_keys: HashSet<(u16, bool)>,
     held_left_mouse: bool,
     held_right_mouse: bool,
@@ -93,7 +93,7 @@ impl GamepadEngine {
     pub fn new() -> Self {
         Self {
             vigem: None,
-            vigem_tried: false,
+            vigem_retry_at: None,
             held_keys: HashSet::new(),
             held_left_mouse: false,
             held_right_mouse: false,
@@ -105,24 +105,37 @@ impl GamepadEngine {
         }
     }
 
+    pub fn uses_mouse_camera(&self) -> bool {
+        self.camera_active
+    }
+
     pub fn apply(&mut self, input: PadInput) {
         let profile = input.profile.unwrap_or(GamepadProfile::Auto);
-        let use_xinput = match profile {
+        let try_xinput = match profile {
             GamepadProfile::XInput => true,
             GamepadProfile::Auto => self.ensure_vigem(),
             GamepadProfile::WasdMouse | GamepadProfile::Arrows => false,
         };
 
-        if use_xinput && self.ensure_vigem() {
-            self.release_keyboard_mouse();
-            self.camera_active = false;
-            self.rx = 0.0;
-            self.ry = 0.0;
+        if try_xinput && self.ensure_vigem() {
             let report = to_xgamepad(input);
-            if let Some(target) = self.vigem.as_mut() {
-                let _ = target.update(&report);
+            let update_ok = self
+                .vigem
+                .as_mut()
+                .is_some_and(|target| target.update(&report).is_ok());
+            if update_ok {
+                self.release_keyboard_mouse();
+                self.camera_active = false;
+                self.rx = 0.0;
+                self.ry = 0.0;
+                return;
             }
-            return;
+            // Drop dead controller so Auto can recover onto fallback immediately
+            self.vigem = None;
+            self.vigem_retry_at = Some(Instant::now() + Duration::from_secs(5));
+            if profile == GamepadProfile::XInput {
+                return;
+            }
         }
 
         // Release ViGEm state if switching from XInput to key/mouse mode
@@ -200,18 +213,21 @@ impl GamepadEngine {
         if self.vigem.is_some() {
             return true;
         }
-        if self.vigem_tried {
+        if let Some(until) = self.vigem_retry_at
+            && Instant::now() < until
+        {
             return false;
         }
-        self.vigem_tried = true;
         let Ok(client) = VigemClient::connect() else {
+            self.vigem_retry_at = Some(Instant::now() + Duration::from_secs(5));
             return false;
         };
         let mut target = Xbox360Wired::new(client, TargetId::XBOX360_WIRED);
-        if target.plugin().is_err() {
+        if target.plugin().is_err() || target.wait_ready().is_err() {
+            self.vigem_retry_at = Some(Instant::now() + Duration::from_secs(5));
             return false;
         }
-        let _ = target.wait_ready();
+        self.vigem_retry_at = None;
         self.vigem = Some(target);
         true
     }
@@ -444,7 +460,7 @@ pub fn compute_key_set(input: PadInput, arrows_mode: bool) -> HashSet<(u16, bool
         if b & BTN_Y != 0 {
             keys.insert((0x2E, false)); // C
         }
-        if b & BTN_LB != 0 {
+        if (b & BTN_LB != 0) || (b & BTN_L3 != 0) {
             keys.insert((0x2A, false)); // Left Shift
         }
         if b & BTN_RB != 0 {
