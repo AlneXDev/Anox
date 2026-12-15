@@ -1655,6 +1655,7 @@ private fun NexusHomeButton(
             accent = AnoxColor.Accent,
             partner = AnoxColor.TextPrimary,
             size = 15.dp,
+            liquid = false,
         )
     }
 }

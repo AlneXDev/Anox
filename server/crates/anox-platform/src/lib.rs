@@ -292,19 +292,87 @@ pub fn build_anox_mark_masks_rgba(size: u32) -> (Vec<u8>, Vec<u8>) {
     (arm_rgba, wing_rgba)
 }
 
-/// Renders an anti-aliased RGBA Anox brand emblem (`size`×`size`, 4×4 subpixel supersampled).
-pub fn build_anox_icon_rgba(size: u32) -> Vec<u8> {
+#[inline]
+fn liquid_hash(x: i32, y: i32) -> f32 {
+    let mut n = x.wrapping_mul(374_761_393).wrapping_add(y.wrapping_mul(668_265_263));
+    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+    ((n ^ (n >> 16)) & 0x7fff_ffff) as f32 / (0x7fff_ffff_u32 as f32)
+}
+
+fn liquid_noise(x: f32, y: f32) -> f32 {
+    let ix = x.floor() as i32;
+    let iy = y.floor() as i32;
+    let fx = x - (ix as f32);
+    let fy = y - (iy as f32);
+    let ux = fx * fx * (3.0 - 2.0 * fx);
+    let uy = fy * fy * (3.0 - 2.0 * fy);
+    let a = liquid_hash(ix, iy);
+    let b = liquid_hash(ix + 1, iy);
+    let c = liquid_hash(ix, iy + 1);
+    let d = liquid_hash(ix + 1, iy + 1);
+    let top = a + (b - a) * ux;
+    let bot = c + (d - c) * ux;
+    top + (bot - top) * uy
+}
+
+fn liquid_fbm(mut x: f32, mut y: f32) -> f32 {
+    let mut v = 0.0f32;
+    let mut a = 0.55f32;
+    for _ in 0..4 {
+        v += a * liquid_noise(x, y);
+        let nx = x * 1.9 - y * 0.7;
+        let ny = x * 0.7 + y * 1.9;
+        x = nx;
+        y = ny;
+        a *= 0.5;
+    }
+    v
+}
+
+/// Evaluates the marbled cobalt-blue -> electric-cyan -> aqua-mint -> vivid-lime liquid shader
+/// continuously across normalized coordinates `(fx, fy)` in `[0, 1]^2`.
+#[inline]
+fn liquid_emblem_rgb(fx: f32, fy: f32) -> (f32, f32, f32) {
+    let wx = liquid_fbm(fx * 3.8 + 1.2, fy * 3.8 + 0.7);
+    let wy = liquid_fbm(fx * 3.8 + 5.4, fy * 3.8 + 2.9);
+    let flow = liquid_fbm(fx * 3.2 + wx * 1.65, fy * 3.2 + wy * 1.65);
+
+    let dir = ((fx - 0.25) * 0.68 + (fy - 0.22) * 0.52) / 0.66;
+    let grad = (dir * 0.85 + (flow - 0.5) * 0.62).clamp(0.0, 1.0);
+
+    const STOPS: [(f32, f32, f32); 4] = [
+        (20.0, 108.0, 255.0),  // Cobalt Blue
+        (0.0, 212.0, 255.0),   // Electric Cyan
+        (46.0, 238.0, 168.0),  // Liquid Aqua-Mint
+        (166.0, 255.0, 58.0),  // Vivid Lime
+    ];
+
+    let (a, c, raw_t) = if grad < 0.34 {
+        (STOPS[0], STOPS[1], grad / 0.34)
+    } else if grad < 0.68 {
+        (STOPS[1], STOPS[2], (grad - 0.34) / 0.34)
+    } else {
+        (STOPS[2], STOPS[3], (grad - 0.68) / 0.32)
+    };
+    let lt = raw_t * raw_t * (3.0 - 2.0 * raw_t);
+
+    let mut r = a.0 + (c.0 - a.0) * lt;
+    let mut g = a.1 + (c.1 - a.1) * lt;
+    let mut b = a.2 + (c.2 - a.2) * lt;
+
+    let caustic = (1.0 - (flow - 0.52).abs() * 6.5).max(0.0);
+    let sheen = caustic * caustic * 68.0;
+    let rim_top = (1.0 - fy * 1.45).max(0.0) * 28.0;
+    r = (r + sheen * 0.72 + rim_top * 0.30).min(255.0);
+    g = (g + sheen * 0.96 + rim_top * 0.75).min(255.0);
+    b = (b + sheen * 0.86 + rim_top * 0.95).min(255.0);
+    (r, g, b)
+}
+
+fn render_liquid_emblem_scaled(size: u32, zoom_in: f32) -> Vec<u8> {
     let s = size.max(16) as usize;
     let mut out = vec![0u8; s * s * 4];
     let (white_poly, shade_poly) = anox_polygons();
-
-    fn squircle_sdf(nx: f32, ny: f32, half: f32, corner_r: f32) -> f32 {
-        let qx = nx.abs() - (half - corner_r);
-        let qy = ny.abs() - (half - corner_r);
-        let ox = qx.max(0.0);
-        let oy = qy.max(0.0);
-        (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - corner_r
-    }
 
     for y in 0..s {
         for x in 0..s {
@@ -315,55 +383,46 @@ pub fn build_anox_icon_rgba(size: u32) -> Vec<u8> {
 
             for sy in 0..4 {
                 for sx in 0..4 {
-                    let fx = (x as f32 + (sx as f32 + 0.5) * 0.25) / (s as f32);
-                    let fy = (y as f32 + (sy as f32 + 0.5) * 0.25) / (s as f32);
-                    let dx = fx - 0.5;
-                    let dy = fy - 0.5;
+                    let u = (x as f32 + (sx as f32 + 0.5) * 0.25) / (s as f32);
+                    let v = (y as f32 + (sy as f32 + 0.5) * 0.25) / (s as f32);
+                    let fx = (u - 0.5) * zoom_in + 0.5;
+                    let fy = (v - 0.48) * zoom_in + 0.48;
 
-                    let bg_sdf = squircle_sdf(dx, dy, 0.46, 0.14);
-                    if bg_sdf > 0.0 {
-                        continue;
+                    if point_in_poly(fx, fy, &white_poly) || point_in_poly(fx, fy, &shade_poly) {
+                        let (r, g, b) = liquid_emblem_rgb(fx, fy);
+                        acc_r += r;
+                        acc_g += g;
+                        acc_b += b;
+                        acc_a += 255.0;
                     }
-
-                    let glow = (1.0 - ((fx - 0.34).hypot(fy - 0.28) / 0.72).clamp(0.0, 1.0)).powf(2.0);
-                    let mut r = 0xEC as f32 + glow * 19.0;
-                    let mut g = 0xEF as f32 + glow * 16.0;
-                    let mut b = 0xF3 as f32 + glow * 12.0;
-
-                    if bg_sdf > -0.022 {
-                        r -= 14.0;
-                        g -= 14.0;
-                        b -= 14.0;
-                    }
-
-                    if point_in_poly(fx, fy, &white_poly) {
-                        let t = ((fy - 0.20) / 0.58).clamp(0.0, 1.0);
-                        r = 0x09 as f32 + t * 25.0;
-                        g = 0x0B as f32 + t * 28.0;
-                        b = 0x0E as f32 + t * 34.0;
-                    } else if point_in_poly(fx, fy, &shade_poly) {
-                        let t = ((fy - 0.54) / 0.24).clamp(0.0, 1.0);
-                        r = 0x5E as f32 + t * 54.0;
-                        g = 0x65 as f32 + t * 55.0;
-                        b = 0x72 as f32 + t * 55.0;
-                    }
-
-                    acc_r += r;
-                    acc_g += g;
-                    acc_b += b;
-                    acc_a += 255.0;
                 }
             }
 
             let idx = (y * s + x) * 4;
-            out[idx] = (acc_r / 16.0).round() as u8;
-            out[idx + 1] = (acc_g / 16.0).round() as u8;
-            out[idx + 2] = (acc_b / 16.0).round() as u8;
-            out[idx + 3] = (acc_a / 16.0).round() as u8;
+            let cov = (acc_a / 16.0).round() as u8;
+            if cov > 0 {
+                let norm = acc_a / 255.0;
+                out[idx] = (acc_r / norm).round().min(255.0) as u8;
+                out[idx + 1] = (acc_g / norm).round().min(255.0) as u8;
+                out[idx + 2] = (acc_b / norm).round().min(255.0) as u8;
+                out[idx + 3] = cov;
+            }
         }
     }
 
     out
+}
+
+/// Renders the anti-aliased bare transparent bluish-lime liquid Anox emblem (`size`×`size`, 4×4 SSAA)
+/// in standard emblem bounds matching `build_anox_mark_masks_rgba`.
+pub fn build_anox_liquid_emblem_rgba(size: u32) -> Vec<u8> {
+    render_liquid_emblem_scaled(size, 1.0)
+}
+
+/// Renders the bare transparent bluish-lime liquid Anox emblem for Windows `.ico`, tray, and titlebar icons
+/// (`size`×`size`, 4×4 subpixel supersampled, with no background box).
+pub fn build_anox_icon_rgba(size: u32) -> Vec<u8> {
+    render_liquid_emblem_scaled(size, 0.72)
 }
 
 /// Enables native Windows 11 rounded corners on a borderless HWND (safe no-op on Win10).

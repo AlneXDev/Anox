@@ -314,52 +314,21 @@ pub fn chrome_close_min(ui: &mut egui::Ui, close: bool) -> egui::Response {
     resp
 }
 
-pub fn paint_anox_badge(painter: &egui::Painter, rect: Rect, radius: u8) {
-    painter.rect_filled(
-        rect.expand(2.0).translate(Vec2::new(0.0, 2.0)),
-        CornerRadius::same(radius.saturating_add(2)),
-        Color32::from_rgba_unmultiplied(0, 0, 0, 30),
+pub fn paint_anox_badge(painter: &egui::Painter, rect: Rect, _radius: u8) {
+    let rgba = anox_platform::build_anox_liquid_emblem_rgba(128);
+    let id = egui::Id::unique("anox_setup_liquid_emblem");
+    let tex = painter.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+        let img = egui::ColorImage::from_rgba_unmultiplied([128, 128], &rgba);
+        let t = painter.ctx().load_texture("setup-liquid-mark", img, egui::TextureOptions::LINEAR);
+        painter.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
+        t
+    });
+    painter.image(
+        tex.id(),
+        rect.expand(rect.width() * 0.08),
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
     );
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(radius),
-        Color32::from_rgb(0xF5, 0xF7, 0xF6),
-    );
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(radius),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 20)),
-        StrokeKind::Inside,
-    );
-    let r = rect.shrink(rect.width() * 0.11);
-    let p = |u: f32, v: f32| Pos2::new(r.left() + r.width() * u, r.top() + r.height() * v);
-
-    let mut left_arm = Mesh::default();
-    left_arm.colored_vertex(p(0.245, 0.750), Color32::from_rgb(0x24, 0x2A, 0x27));
-    left_arm.colored_vertex(p(0.465, 0.220), Color32::from_rgb(0x0A, 0x0C, 0x0B));
-    left_arm.colored_vertex(p(0.535, 0.220), Color32::from_rgb(0x0A, 0x0C, 0x0B));
-    left_arm.colored_vertex(p(0.360, 0.750), Color32::from_rgb(0x1E, 0x24, 0x21));
-    left_arm.add_triangle(0, 1, 2);
-    left_arm.add_triangle(0, 2, 3);
-    painter.add(Shape::mesh(left_arm));
-
-    let mut top_fold = Mesh::default();
-    top_fold.colored_vertex(p(0.465, 0.220), Color32::from_rgb(0x0A, 0x0C, 0x0B));
-    top_fold.colored_vertex(p(0.535, 0.220), Color32::from_rgb(0x0A, 0x0C, 0x0B));
-    top_fold.colored_vertex(p(0.635, 0.475), Color32::from_rgb(0x18, 0x1E, 0x1B));
-    top_fold.colored_vertex(p(0.505, 0.410), Color32::from_rgb(0x1E, 0x24, 0x21));
-    top_fold.add_triangle(0, 1, 2);
-    top_fold.add_triangle(0, 2, 3);
-    painter.add(Shape::mesh(top_fold));
-
-    let mut shade_wing = Mesh::default();
-    shade_wing.colored_vertex(p(0.575, 0.580), Color32::from_rgb(0x56, 0x5E, 0x5A));
-    shade_wing.colored_vertex(p(0.665, 0.538), Color32::from_rgb(0x62, 0x6B, 0x66));
-    shade_wing.colored_vertex(p(0.755, 0.750), Color32::from_rgb(0x8A, 0x94, 0x8F));
-    shade_wing.colored_vertex(p(0.630, 0.750), Color32::from_rgb(0x78, 0x82, 0x7D));
-    shade_wing.add_triangle(0, 1, 2);
-    shade_wing.add_triangle(0, 2, 3);
-    painter.add(Shape::mesh(shade_wing));
 }
 
 pub fn paint_check(painter: &egui::Painter, rect: Rect, color: Color32) {

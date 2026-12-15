@@ -12,6 +12,7 @@ use eframe::egui::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesktopTheme {
+    Flux,
     Anox,
     Paper,
     Forest,
@@ -27,10 +28,17 @@ pub enum TransportIcon {
 }
 
 impl DesktopTheme {
-    pub const ALL: [Self; 4] = [Self::Anox, Self::Paper, Self::Forest, Self::Ocean];
+    pub const ALL: [Self; 5] = [
+        Self::Flux,
+        Self::Anox,
+        Self::Paper,
+        Self::Forest,
+        Self::Ocean,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
+            Self::Flux => "flux",
             Self::Anox => "anox",
             Self::Paper => "paper",
             Self::Forest => "forest",
@@ -40,6 +48,7 @@ impl DesktopTheme {
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Flux => "Flux",
             Self::Anox => "Obsidian",
             Self::Paper => "Alabaster",
             Self::Forest => "Forest",
@@ -49,6 +58,7 @@ impl DesktopTheme {
 
     pub fn subtitle(self) -> &'static str {
         match self {
+            Self::Flux => "Liquid cyan & lime",
             Self::Anox => "Pure monochrome silk",
             Self::Paper => "Warm daylight ink",
             Self::Forest => "Deep sage canopy",
@@ -58,24 +68,45 @@ impl DesktopTheme {
 
     pub fn from_id(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
+            "anox" | "obsidian" => Self::Anox,
             "paper" | "alabaster" | "light" => Self::Paper,
             "forest" => Self::Forest,
             "ocean" | "cobalt" => Self::Ocean,
-            _ => Self::Anox,
+            _ => Self::Flux,
         }
     }
 
     pub fn next(self) -> Self {
         match self {
+            Self::Flux => Self::Anox,
             Self::Anox => Self::Paper,
             Self::Paper => Self::Forest,
             Self::Forest => Self::Ocean,
-            Self::Ocean => Self::Anox,
+            Self::Ocean => Self::Flux,
         }
     }
 
     pub fn palette(self) -> Palette {
         match self {
+            Self::Flux => Palette {
+                is_light: false,
+                ground: Color32::from_rgb(0x07, 0x0B, 0x10),
+                rail_bg: Color32::from_rgba_unmultiplied(0x0A, 0x10, 0x17, 248),
+                glass_fill: Color32::from_rgba_unmultiplied(0x0F, 0x17, 0x22, 232),
+                glass_chrome: Color32::from_rgba_unmultiplied(0x13, 0x1E, 0x2B, 244),
+                control_fill: Color32::from_rgba_unmultiplied(0x19, 0x27, 0x36, 224),
+                control_hover: Color32::from_rgba_unmultiplied(0x22, 0x35, 0x49, 242),
+                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 13),
+                rim_subtle: Color32::from_rgba_unmultiplied(0x28, 0xD8, 0xFF, 32),
+                accent: Color32::from_rgb(0x1C, 0xD8, 0xFF),
+                on_accent: Color32::from_rgb(0x04, 0x14, 0x1D),
+                partner: Color32::from_rgb(0x7C, 0xF5, 0x54),
+                success: Color32::from_rgb(0x3C, 0xE6, 0x8A),
+                danger: Color32::from_rgb(0xF5, 0x72, 0x72),
+                text_primary: Color32::from_rgb(0xF1, 0xF7, 0xFB),
+                text_secondary: Color32::from_rgb(0x90, 0xA8, 0xBC),
+                text_tertiary: Color32::from_rgb(0x65, 0x7E, 0x94),
+            },
             Self::Anox => Palette {
                 is_light: false,
                 ground: Color32::from_rgb(0x07, 0x08, 0x0B),
@@ -1229,48 +1260,35 @@ pub fn render_floating_toast(
     );
 }
 
-/// Draws the minimal Obsidian-and-Pewter folded Anox emblem on a crisp silk-white badge.
-pub fn paint_anox_badge(painter: &egui::Painter, rect: Rect, corner_radius: u8, p: Palette) {
-    painter.rect_filled(
-        rect.expand(2.0).translate(Vec2::new(0.0, 2.0)),
-        CornerRadius::same(corner_radius.saturating_add(2)),
-        Color32::from_rgba_unmultiplied(0, 0, 0, 24),
-    );
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(corner_radius),
-        Color32::from_rgb(0xF5, 0xF6, 0xF8),
-    );
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(corner_radius),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 20)),
-        StrokeKind::Inside,
-    );
-    paint_anox_logo(painter, rect.shrink(rect.width() * 0.11), p);
+/// Renders the bare liquid Anox emblem without any enclosing card background (1st Windows icon).
+pub fn paint_anox_badge(painter: &egui::Painter, rect: Rect, _corner_radius: u8, p: Palette) {
+    paint_anox_logo(painter, rect.expand(rect.width() * 0.08), p);
 }
 
-/// Cached 4×4-supersampled alpha masks for the folded Anox emblem so both the badge and
-/// animated splash render with crisp bilinear-filtered curves instead of raw 4-vertex meshes.
+/// Cached 4×4-supersampled masks and marbled bluish-lime liquid emblem texture for `anox-app`.
 #[derive(Clone)]
 struct AnoxMarkTextures {
+    liquid: egui::TextureHandle,
     arm: egui::TextureHandle,
     wing: egui::TextureHandle,
 }
 
 fn ensure_mark_textures(ctx: &egui::Context) -> AnoxMarkTextures {
-    let id = egui::Id::unique("anox_mark_ssaa_textures_v1");
+    let id = egui::Id::unique("anox_mark_ssaa_textures_v2");
     if let Some(cached) = ctx.data(|d| d.get_temp::<AnoxMarkTextures>(id)) {
         return cached;
     }
 
     const MASK_SIZE: usize = 256;
+    let liq_rgba = anox_platform::build_anox_liquid_emblem_rgba(MASK_SIZE as u32);
     let (arm_rgba, wing_rgba) = anox_platform::build_anox_mark_masks_rgba(MASK_SIZE as u32);
+    let liq_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &liq_rgba);
     let arm_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &arm_rgba);
     let wing_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &wing_rgba);
+    let liquid = ctx.load_texture("anox-mark-liquid", liq_img, egui::TextureOptions::LINEAR);
     let arm = ctx.load_texture("anox-mark-arm", arm_img, egui::TextureOptions::LINEAR);
     let wing = ctx.load_texture("anox-mark-wing", wing_img, egui::TextureOptions::LINEAR);
-    let bundle = AnoxMarkTextures { arm, wing };
+    let bundle = AnoxMarkTextures { liquid, arm, wing };
     ctx.data_mut(|d| d.insert_temp(id, bundle.clone()));
     bundle
 }
@@ -1310,26 +1328,14 @@ fn push_textured_gradient_quad(
     painter.add(Shape::mesh(mesh));
 }
 
-/// Draws the minimal Obsidian-and-Pewter folded Anox emblem inside `rect`.
+/// Draws the marbled bluish-lime liquid Anox emblem inside `rect`.
 pub fn paint_anox_logo(painter: &egui::Painter, rect: Rect, _p: Palette) {
     let tex = ensure_mark_textures(painter.ctx());
-    push_textured_gradient_quad(
-        painter,
-        tex.arm.id(),
+    painter.image(
+        tex.liquid.id(),
         rect,
-        Color32::from_rgb(0x09, 0x0B, 0x0E),
-        Color32::from_rgb(0x10, 0x14, 0x1B),
-        Color32::from_rgb(0x1D, 0x22, 0x2B),
-        Color32::from_rgb(0x25, 0x2B, 0x35),
-    );
-    push_textured_gradient_quad(
-        painter,
-        tex.wing.id(),
-        rect,
-        Color32::from_rgb(0x63, 0x6B, 0x78),
-        Color32::from_rgb(0x70, 0x78, 0x86),
-        Color32::from_rgb(0x96, 0x9E, 0xAB),
-        Color32::from_rgb(0x82, 0x8A, 0x97),
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
     );
 }
 

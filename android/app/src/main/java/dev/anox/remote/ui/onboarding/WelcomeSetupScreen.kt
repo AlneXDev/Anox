@@ -523,12 +523,12 @@ private fun WelcomeAppearanceStep(
 
     val curatedPacks = remember(appSettings.themePack) {
         (listOf(
+            ThemePack.Flux,
             ThemePack.Graphite,
             ThemePack.Anox,
             ThemePack.Forest,
             ThemePack.Ocean,
             ThemePack.Cobalt,
-            ThemePack.Paper,
         ) + appSettings.themePack).distinct().take(6)
     }
 

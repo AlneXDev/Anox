@@ -23,6 +23,7 @@ import kotlin.math.sqrt
  * curated dark/light specs, palette derivations, accent swatches, and Android 12+ Material You.
  */
 enum class ThemePack(val id: String, val label: String) {
+    Flux("flux", "Flux"),
     Forest("forest", "Forest"),
     Graphite("graphite", "Graphite"),
     Catppuccin("catppuccin", "Catppuccin"),
@@ -59,6 +60,7 @@ enum class ThemePack(val id: String, val label: String) {
     companion object {
         /** Featured packs shown first in compact grids. */
         val featured: List<ThemePack> = listOf(
+            Flux,
             Forest,
             Graphite,
             Nord,
@@ -67,11 +69,10 @@ enum class ThemePack(val id: String, val label: String) {
             TokyoNight,
             Gruvbox,
             RosePine,
-            Solarized,
         )
 
         fun fromId(id: String?): ThemePack =
-            entries.firstOrNull { it.id == id || it.name == id } ?: Forest
+            entries.firstOrNull { it.id == id || it.name == id } ?: Flux
     }
 }
 
@@ -194,6 +195,10 @@ object ThemeCatalog {
 
     /** Hand-curated dual-mode theme palettes. */
     private val curatedSpecs: Map<ThemePack, DualCuratedSpec> = mapOf(
+        ThemePack.Flux to DualCuratedSpec(
+            dark = CuratedPaletteSpec(0xFF1CD8FF, 0xFF7CF554, 0xFF146CFF, 0xFFF1F7FB, 0xFF070B10, 0xFF3CE68A),
+            light = CuratedPaletteSpec(0xFF0076D6, 0xFF0FA868, 0xFF146CFF, 0xFF0E1621, 0xFFF3F6FA, 0xFF0F824B),
+        ),
         ThemePack.Catppuccin to DualCuratedSpec(
             dark = CuratedPaletteSpec(0xFFCBA6F7, 0xFFB4BEFE, 0xFFF2B7C0, 0xFFCDD6F4, 0xFF181825, 0xFFA6E3A1),
             light = CuratedPaletteSpec(0xFF8839EF, 0xFF565FA8, 0xFF7F525B, 0xFF4C4F69, 0xFFEFF1F5, 0xFF40A02B),

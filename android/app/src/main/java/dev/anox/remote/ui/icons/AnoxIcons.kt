@@ -842,10 +842,11 @@ fun SettingsGearIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 15.d
  */
 @Composable
 fun AnoxLogoMark(
-    accent: Color = Color.White,
-    partner: Color = Color(0xFF8C9993),
+    accent: Color = Color(0xFF00D4FF),
+    partner: Color = Color(0xFFA6FF3A),
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
+    liquid: Boolean = true,
 ) {
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
@@ -881,22 +882,37 @@ fun AnoxLogoMark(
             close()
         }
 
-        drawPath(
-            whiteRibbon,
-            brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                colors = listOf(accent, androidx.compose.ui.graphics.lerp(accent, partner, 0.25f)),
-                start = Offset(x(0.50f), y(0.20f)),
-                end = Offset(x(0.30f), y(0.78f)),
-            ),
-        )
-        drawPath(
-            shadedWing,
-            brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                colors = listOf(partner.copy(alpha = 0.88f), partner.copy(alpha = 0.62f)),
-                start = Offset(x(0.52f), y(0.55f)),
-                end = Offset(x(0.76f), y(0.78f)),
-            ),
-        )
+        if (liquid) {
+            val liquidBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFF146CFF),
+                    Color(0xFF00D4FF),
+                    Color(0xFF2EEEA8),
+                    Color(0xFFA6FF3A),
+                ),
+                start = Offset(x(0.24f), y(0.22f)),
+                end = Offset(x(0.76f), y(0.76f)),
+            )
+            drawPath(whiteRibbon, brush = liquidBrush)
+            drawPath(shadedWing, brush = liquidBrush)
+        } else {
+            drawPath(
+                whiteRibbon,
+                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(accent, androidx.compose.ui.graphics.lerp(accent, partner, 0.25f)),
+                    start = Offset(x(0.50f), y(0.20f)),
+                    end = Offset(x(0.30f), y(0.78f)),
+                ),
+            )
+            drawPath(
+                shadedWing,
+                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(partner.copy(alpha = 0.88f), partner.copy(alpha = 0.62f)),
+                    start = Offset(x(0.52f), y(0.55f)),
+                    end = Offset(x(0.76f), y(0.78f)),
+                ),
+            )
+        }
     }
 }
 

@@ -265,7 +265,7 @@ impl AnoxDashboardApp {
             .as_deref()
             .and_then(|p| fs::read_to_string(p).ok())
             .map(|raw| DesktopTheme::from_id(&raw))
-            .unwrap_or(DesktopTheme::Anox);
+            .unwrap_or(DesktopTheme::Flux);
         apply_dark_theme(&cc.egui_ctx, theme.palette());
 
         let show_welcome =
@@ -3407,7 +3407,7 @@ impl AnoxDashboardApp {
     }
 
     fn render_theme_cards(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: Palette) {
-        ui.columns(4, |cols| {
+        ui.columns(DesktopTheme::ALL.len(), |cols| {
             for (i, theme_opt) in DesktopTheme::ALL.into_iter().enumerate() {
                 let selected = self.theme == theme_opt;
                 let tp = theme_opt.palette();
