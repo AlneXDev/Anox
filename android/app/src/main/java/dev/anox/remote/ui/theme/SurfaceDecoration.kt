@@ -241,29 +241,6 @@ fun Modifier.anoxSurface(
         positioned
     }
 
-    val ground = AnoxColor.Base
-    val rimLightPaint = remember(canFrost, darkTheme, ground, glassSpecScale) {
-        if (!canFrost || !darkTheme || glassSpecScale <= 0.01f) {
-            null
-        } else {
-            val groundLuma = 0.2126f * ground.red + 0.7152f * ground.green + 0.0722f * ground.blue
-            val gain = 1.65f
-            val matrix = ColorMatrix(
-                floatArrayOf(
-                    0f, 0f, 0f, 0f, 255f,
-                    0f, 0f, 0f, 0f, 255f,
-                    0f, 0f, 0f, 0f, 255f,
-                    gain * 0.2126f, gain * 0.7152f, gain * 0.0722f, 0f, -gain * groundLuma * 255f,
-                ),
-            )
-            Paint().apply {
-                alpha = 0.42f * glassSpecScale
-                colorFilter = ColorFilter.colorMatrix(matrix)
-                blendMode = BlendMode.Screen
-            }
-        }
-    }
-
     return shadowed
         .then(
             if (pressed && (style == SurfaceStyle.Brutal || style == SurfaceStyle.Signal)) {
@@ -285,26 +262,6 @@ fun Modifier.anoxSurface(
             val cr = CornerRadius(rPx, rPx)
             val outlinePath = Path().apply {
                 addRoundRect(RoundRect(0f, 0f, size.width, size.height, cr))
-            }
-            val rimBandPx = 1.15.dp.toPx()
-            val rimRingPath = if (rimLightPaint != null && size.width > rimBandPx * 4f && size.height > rimBandPx * 4f) {
-                val innerR = (rPx - rimBandPx).coerceAtLeast(0f)
-                val innerCr = CornerRadius(innerR, innerR)
-                Path().apply {
-                    fillType = PathFillType.EvenOdd
-                    addRoundRect(RoundRect(0f, 0f, size.width, size.height, cr))
-                    addRoundRect(
-                        RoundRect(
-                            rimBandPx,
-                            rimBandPx,
-                            size.width - rimBandPx,
-                            size.height - rimBandPx,
-                            innerCr,
-                        ),
-                    )
-                }
-            } else {
-                null
             }
 
             val oneDp = 1.dp.toPx()
@@ -417,7 +374,6 @@ fun Modifier.anoxSurface(
 
             val signalShadowColor = edgeColor.copy(alpha = 0.7f)
             val hardOffPx = if (hardShadowDp > 0.dp) hardShadowDp.toPx() else 0f
-            val cardBounds = Rect(0f, 0f, size.width, size.height)
 
             onDrawBehind {
                 // Hard offset shadow (Brutal / Signal) clipped strictly outside face
@@ -492,34 +448,6 @@ fun Modifier.anoxSurface(
                     drawRoundRect(brush = glassRimBrush, cornerRadius = cr, style = strokeStyle)
                     if (cornerSpecBrush != null) {
                         drawRoundRect(brush = cornerSpecBrush, cornerRadius = cr, style = strokeStyle)
-                    }
-                    // Luma-reactive BackdropRimLight: brightens perimeter wherever bright aurora/items pass behind
-                    if (rimRingPath != null && rimLightPaint != null && backdrop != null && posAnchor.isValid && AnoxStyle.liveBackgroundActive) {
-                        val useChrome = role == SurfaceRoleKind.Floating || role == SurfaceRoleKind.Modal
-                        val frostLayer = if (useChrome) {
-                            backdrop.chromeFrostedLayer ?: backdrop.bgFrostedLayer
-                        } else {
-                            backdrop.bgFrostedLayer
-                        }
-                        val origin = if (useChrome && backdrop.chromeFrostedLayer != null) {
-                            backdrop.chromeOrigin
-                        } else {
-                            backdrop.bgOrigin
-                        }
-                        if (frostLayer != null) {
-                            val relX = posAnchor.x - origin.x
-                            val relY = posAnchor.y - origin.y
-                            val invScale = 1f / FROST_SCALE
-                            clipPath(rimRingPath) {
-                                drawContext.canvas.saveLayer(cardBounds, rimLightPaint)
-                                scale(invScale, invScale, pivot = Offset.Zero) {
-                                    translate(-relX * FROST_SCALE, -relY * FROST_SCALE) {
-                                        drawLayer(frostLayer)
-                                    }
-                                }
-                                drawContext.canvas.restore()
-                            }
-                        }
                     }
                 } else if (strokeStyle != null && edgeColor.alpha > 0f) {
                     drawRoundRect(color = edgeColor, cornerRadius = cr, style = strokeStyle)

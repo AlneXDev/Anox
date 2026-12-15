@@ -125,7 +125,7 @@ fun LiveBackgroundLayer(
         }
     }
 
-    val backdropVersion = configTracker.generation * 1_000_000L + animTick
+    val backdropVersion = configTracker.generation * 1_000_000L + (animTick / 8L)
 
     LiveBackgroundShaderSurface(
         look = look,
@@ -221,21 +221,25 @@ private fun LiveBackgroundShaderSurface(
                 val sh = max(1, (size.height * scaleFactor).roundToInt())
                 val targetSize = IntSize(sw, sh)
                 val t = timeProvider()
-                if (cache.styleHash != styleHash || cache.size != targetSize || cache.time != t) {
-                    shader.setFloatUniform("uRes", sw.toFloat(), sh.toFloat())
-                    shader.setFloatUniform("uIntensity", intensity)
-                    shader.setFloatUniform("uDensity", density * scaleFactor)
-                    shader.setFloatUniform("uDark", if (dark) 1f else 0f)
-                    shader.setFloatUniform("uGround", ground.red, ground.green, ground.blue, 1f)
-                    shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue, 1f)
-                    shader.setFloatUniform("uPartner", partner.red, partner.green, partner.blue, 1f)
-                    shader.setFloatUniform("uGlow", glow.red, glow.green, glow.blue, 1f)
-                    shader.setFloatUniform("uInk", ink.red, ink.green, ink.blue, 1f)
-                    shader.setFloatUniform("uEncode", 0f)
-                    applyLookStaticUniforms(shader, look)
+                val styleOrSizeChanged = cache.styleHash != styleHash || cache.size != targetSize || cache.brush == null
+                if (styleOrSizeChanged || cache.time != t) {
+                    if (styleOrSizeChanged) {
+                        shader.setFloatUniform("uRes", sw.toFloat(), sh.toFloat())
+                        shader.setFloatUniform("uIntensity", intensity)
+                        shader.setFloatUniform("uDensity", density * scaleFactor)
+                        shader.setFloatUniform("uDark", if (dark) 1f else 0f)
+                        shader.setFloatUniform("uGround", ground.red, ground.green, ground.blue, 1f)
+                        shader.setFloatUniform("uAccent", accent.red, accent.green, accent.blue, 1f)
+                        shader.setFloatUniform("uPartner", partner.red, partner.green, partner.blue, 1f)
+                        shader.setFloatUniform("uGlow", glow.red, glow.green, glow.blue, 1f)
+                        shader.setFloatUniform("uInk", ink.red, ink.green, ink.blue, 1f)
+                        shader.setFloatUniform("uEncode", 0f)
+                        applyLookStaticUniforms(shader, look)
+                        cache.brush = ShaderBrush(shader)
+                    }
                     shader.setFloatUniform("uTime", t)
                     applyLookFrameUniforms(shader, look, t)
-                    val activeBrush = ShaderBrush(shader)
+                    val activeBrush = cache.brush!!
                     shaderLayer.record(snapDensity, layoutDirection, targetSize) {
                         drawRect(brush = activeBrush)
                     }
@@ -296,6 +300,7 @@ private class ShaderRenderCache(
     var styleHash: Int = 0,
     var size: IntSize = IntSize.Zero,
     var time: Float = Float.NaN,
+    var brush: ShaderBrush? = null,
 )
 
 private class LiveWave(

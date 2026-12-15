@@ -118,9 +118,9 @@ fun Modifier.recordGlassBackdrop(
     val preset = AnoxStyle.glassLook
     val effectiveSigma = when (preset) {
         GlassLookStyle.Clear -> blurSigmaDp * 0.65f
-        GlassLookStyle.Glossy -> blurSigmaDp
-        GlassLookStyle.Frosted -> blurSigmaDp * 1.45f
-    }
+        GlassLookStyle.Glossy -> blurSigmaDp * 0.85f
+        GlassLookStyle.Frosted -> blurSigmaDp
+    }.coerceAtMost(14f)
     val saturation = when (preset) {
         GlassLookStyle.Clear -> 1.75f
         GlassLookStyle.Glossy -> 1.65f
