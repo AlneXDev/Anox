@@ -46,8 +46,8 @@ fn main() {
     let rc_content = format!(
         "1 ICON \"{ico_slash}\"\n\
          1 VERSIONINFO\n\
-         FILEVERSION 0,1,0,0\n\
-         PRODUCTVERSION 0,1,0,0\n\
+         FILEVERSION 0,2,0,0\n\
+         PRODUCTVERSION 0,2,0,0\n\
          FILEFLAGSMASK 0x3fL\n\
          FILEFLAGS 0x0L\n\
          FILEOS 0x40004L\n\
@@ -60,12 +60,12 @@ fn main() {
                  BEGIN\n\
                      VALUE \"CompanyName\", \"Alne\\0\"\n\
                      VALUE \"FileDescription\", \"Anox Host Daemon\\0\"\n\
-                     VALUE \"FileVersion\", \"0.1.0.0\\0\"\n\
+                     VALUE \"FileVersion\", \"0.2.0.0\\0\"\n\
                      VALUE \"InternalName\", \"anox-host\\0\"\n\
                      VALUE \"LegalCopyright\", \"Copyright (C) Alne\\0\"\n\
                      VALUE \"OriginalFilename\", \"anox-host.exe\\0\"\n\
                      VALUE \"ProductName\", \"Anox\\0\"\n\
-                     VALUE \"ProductVersion\", \"0.1.0.0\\0\"\n\
+                     VALUE \"ProductVersion\", \"0.2.0.0\\0\"\n\
                  END\n\
              END\n\
              BLOCK \"VarFileInfo\"\n\
