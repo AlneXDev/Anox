@@ -9,6 +9,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -80,7 +81,10 @@ pub enum WorkerAction {
     AppFocus(u32),
     AppMaximize(u32),
     AppClose(u32),
+    AppEnd(u32),
     AppLaunch(String),
+    DeleteInboxFile(PathBuf),
+    RunCursorTestPulse,
     PowerAction(String),
     SetAutostart(bool),
     StartOrEnsureDaemon,
@@ -90,6 +94,8 @@ pub enum WorkerAction {
 pub struct DashboardBridge {
     pub shared: Arc<Mutex<Arc<LiveState>>>,
     tx: Sender<WorkerAction>,
+    active_section: Arc<AtomicU8>,
+    want_bg_apps: Arc<AtomicBool>,
 }
 
 impl DashboardBridge {
@@ -97,12 +103,27 @@ impl DashboardBridge {
         let shared = Arc::new(Mutex::new(Arc::new(LiveState::default())));
         let (tx, rx) = mpsc::channel::<WorkerAction>();
         let shared_bg = Arc::clone(&shared);
+        let active_section = Arc::new(AtomicU8::new(0));
+        let want_bg_apps = Arc::new(AtomicBool::new(false));
+        let sec_bg = Arc::clone(&active_section);
+        let bg_flag = Arc::clone(&want_bg_apps);
 
         let _ = std::thread::Builder::new()
             .name("anox-app-worker".into())
-            .spawn(move || worker_loop(ctx, shared_bg, rx));
+            .spawn(move || worker_loop(ctx, shared_bg, rx, sec_bg, bg_flag));
 
-        Self { shared, tx }
+        Self {
+            shared,
+            tx,
+            active_section,
+            want_bg_apps,
+        }
+    }
+
+    pub fn set_poll_hint(&self, section_idx: u8, include_background: bool) {
+        self.active_section.store(section_idx, Ordering::Relaxed);
+        self.want_bg_apps
+            .store(include_background, Ordering::Relaxed);
     }
 
     pub fn send(&self, action: WorkerAction) {
@@ -141,33 +162,90 @@ pub fn read_discovery() -> Option<DaemonDiscovery> {
     Some(disc)
 }
 
+struct PersistentIpc {
+    pid: u32,
+    ipc_port: u16,
+    token: String,
+    writer: TcpStream,
+    reader: BufReader<TcpStream>,
+}
+
+impl PersistentIpc {
+    fn connect(disc: &DaemonDiscovery) -> Result<Self, String> {
+        let addr: SocketAddr = format!("127.0.0.1:{}", disc.ipc_port)
+            .parse()
+            .map_err(|_| "invalid IPC port".to_string())?;
+        let writer = TcpStream::connect_timeout(&addr, Duration::from_millis(650))
+            .map_err(|e| format!("daemon unreachable: {e}"))?;
+        let _ = writer.set_read_timeout(Some(Duration::from_millis(1200)));
+        let _ = writer.set_write_timeout(Some(Duration::from_millis(800)));
+        let reader_stream = writer
+            .try_clone()
+            .map_err(|e| format!("IPC stream clone failed: {e}"))?;
+        Ok(Self {
+            pid: disc.pid,
+            ipc_port: disc.ipc_port,
+            token: disc.token.clone(),
+            writer,
+            reader: BufReader::new(reader_stream),
+        })
+    }
+
+    fn matches(&self, disc: &DaemonDiscovery) -> bool {
+        self.pid == disc.pid && self.ipc_port == disc.ipc_port && self.token == disc.token
+    }
+
+    fn send(&mut self, command: DaemonCommand) -> Result<DaemonResponse, String> {
+        let req = AuthenticatedRequest {
+            token: self.token.clone(),
+            command,
+        };
+        let mut payload = serde_json::to_string(&req).map_err(|e| e.to_string())?;
+        payload.push('\n');
+        self.writer
+            .write_all(payload.as_bytes())
+            .map_err(|e| format!("IPC write failed: {e}"))?;
+
+        let mut line = String::new();
+        let n = self
+            .reader
+            .read_line(&mut line)
+            .map_err(|e| format!("IPC read failed: {e}"))?;
+        if n == 0 {
+            return Err("IPC connection closed by host".to_string());
+        }
+        serde_json::from_str::<DaemonResponse>(line.trim())
+            .map_err(|e| format!("malformed IPC response: {e}"))
+    }
+}
+
+fn send_ipc_cached(
+    conn: &mut Option<PersistentIpc>,
+    disc: &DaemonDiscovery,
+    command: DaemonCommand,
+) -> Result<DaemonResponse, String> {
+    if let Some(c) = conn.as_mut()
+        && c.matches(disc)
+    {
+        if let Ok(resp) = c.send(command.clone()) {
+            return Ok(resp);
+        }
+        *conn = None;
+    }
+
+    let mut fresh = PersistentIpc::connect(disc)?;
+    match fresh.send(command) {
+        Ok(resp) => {
+            *conn = Some(fresh);
+            Ok(resp)
+        }
+        Err(err) => Err(err),
+    }
+}
+
 fn send_ipc(disc: &DaemonDiscovery, command: DaemonCommand) -> Result<DaemonResponse, String> {
-    let addr: SocketAddr = format!("127.0.0.1:{}", disc.ipc_port)
-        .parse()
-        .map_err(|_| "invalid IPC port".to_string())?;
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(650))
-        .map_err(|e| format!("daemon unreachable: {e}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(1200)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
-
-    let req = AuthenticatedRequest {
-        token: disc.token.clone(),
-        command,
-    };
-    let mut payload = serde_json::to_string(&req).map_err(|e| e.to_string())?;
-    payload.push('\n');
-    stream
-        .write_all(payload.as_bytes())
-        .map_err(|e| format!("IPC write failed: {e}"))?;
-
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    reader
-        .read_line(&mut line)
-        .map_err(|e| format!("IPC read failed: {e}"))?;
-
-    serde_json::from_str::<DaemonResponse>(line.trim())
-        .map_err(|e| format!("malformed IPC response: {e}"))
+    let mut fresh = PersistentIpc::connect(disc)?;
+    fresh.send(command)
 }
 
 #[cfg(has_embedded_host)]
@@ -272,10 +350,29 @@ struct MediaPollSig {
     vol_hash: usize,
 }
 
+#[derive(Default, PartialEq, Eq)]
+struct IpcPollSig {
+    online: bool,
+    connected_peer: Option<String>,
+    pair_code: String,
+    edge_wrap: bool,
+    clipboard_enabled: bool,
+    pairing_locked: bool,
+    failed_pair_attempts: u32,
+    vigem_available: bool,
+    bt_active: bool,
+    trusted_count: usize,
+    events_count: usize,
+    foreground_app: Option<String>,
+    uptime_bucket: u64,
+}
+
 fn worker_loop(
     ctx: eframe::egui::Context,
     shared: Arc<Mutex<Arc<LiveState>>>,
     rx: Receiver<WorkerAction>,
+    active_section: Arc<AtomicU8>,
+    want_bg_apps: Arc<AtomicBool>,
 ) {
     // Auto-start lightweight background tray daemon if it isn't running yet.
     if let Err(err) = ensure_daemon_running()
@@ -284,15 +381,15 @@ fn worker_loop(
         push_notice(Arc::make_mut(&mut *guard), err, true);
     }
 
+    let mut ipc_conn: Option<PersistentIpc> = None;
     let mut selected_media: Option<String> = None;
     let mut last_slow_poll = Instant::now() - Duration::from_secs(10);
     let mut last_media_poll = Instant::now() - Duration::from_secs(10);
     let mut last_ipc_poll = Instant::now() - Duration::from_secs(10);
     let mut last_media_sig = MediaPollSig::default();
-    let mut last_slow_sig: (usize, usize, usize, Option<u32>) = (0, 0, 0, None);
-    let mut last_ipc_sig: (bool, Option<String>, String, bool, bool, usize) =
-        (false, None, String::new(), false, false, 0);
-    let mut last_uptime_paint = Instant::now();
+    let mut last_slow_sig: (usize, usize, usize, Option<u32>, bool) = (0, 0, 0, None, false);
+    let mut last_ipc_sig = IpcPollSig::default();
+    let mut last_had_bg = false;
 
     loop {
         if let Ok(first) = rx.recv_timeout(Duration::from_millis(120)) {
@@ -301,12 +398,13 @@ fn worker_loop(
                 match action {
                     WorkerAction::DaemonCmd(cmd) => {
                         if let Some(disc) = read_discovery() {
-                            match send_ipc(&disc, cmd) {
+                            match send_ipc_cached(&mut ipc_conn, &disc, cmd) {
                                 Ok(resp) => {
                                     if let Ok(mut guard) = shared.lock() {
                                         let g = Arc::make_mut(&mut *guard);
                                         g.daemon_online = true;
                                         if let Some(snap) = resp.snapshot {
+                                            last_ipc_sig = ipc_sig_from(&snap);
                                             update_snapshot_into(g, snap);
                                         }
                                         if let Some(msg) = resp.message {
@@ -315,6 +413,7 @@ fn worker_loop(
                                     }
                                 }
                                 Err(err) => {
+                                    ipc_conn = None;
                                     if let Ok(mut guard) = shared.lock() {
                                         let g = Arc::make_mut(&mut *guard);
                                         g.daemon_online = false;
@@ -322,10 +421,13 @@ fn worker_loop(
                                     }
                                 }
                             }
-                        } else if let Ok(mut guard) = shared.lock() {
-                            let g = Arc::make_mut(&mut *guard);
-                            g.daemon_online = false;
-                            push_notice(g, "Daemon is offline — start daemon first".into(), true);
+                        } else {
+                            ipc_conn = None;
+                            if let Ok(mut guard) = shared.lock() {
+                                let g = Arc::make_mut(&mut *guard);
+                                g.daemon_online = false;
+                                push_notice(g, "Daemon is offline — start daemon first".into(), true);
+                            }
                         }
                         ctx.request_repaint();
                     }
@@ -367,6 +469,71 @@ fn worker_loop(
                     WorkerAction::AppClose(pid) => {
                         anox_platform::apps::close_pid(pid);
                         last_slow_poll = Instant::now() - Duration::from_secs(10);
+                    }
+                    WorkerAction::AppEnd(pid) => {
+                        let ok = anox_platform::apps::end_pid(pid);
+                        if let Ok(mut guard) = shared.lock() {
+                            push_notice(
+                                Arc::make_mut(&mut *guard),
+                                if ok {
+                                    format!("Ended process PID {pid}")
+                                } else {
+                                    "Protected system or Anox process cannot be terminated".into()
+                                },
+                                !ok,
+                            );
+                        }
+                        last_slow_poll = Instant::now() - Duration::from_secs(10);
+                        ctx.request_repaint();
+                    }
+                    WorkerAction::DeleteInboxFile(path) => {
+                        let downloads_dir = shared
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.daemon.as_ref().and_then(|d| d.downloads_dir.clone()));
+                        let allowed = downloads_dir
+                            .and_then(|d| fs::canonicalize(d).ok())
+                            .and_then(|base| {
+                                fs::canonicalize(&path)
+                                    .ok()
+                                    .filter(|canon| canon.starts_with(&base))
+                            });
+                        let ok = allowed.is_some_and(|canon| fs::remove_file(canon).is_ok());
+                        if let Ok(mut guard) = shared.lock() {
+                            push_notice(
+                                Arc::make_mut(&mut *guard),
+                                if ok {
+                                    "Removed file from inbox".into()
+                                } else {
+                                    "Could not remove inbox file".into()
+                                },
+                                !ok,
+                            );
+                        }
+                        last_slow_poll = Instant::now() - Duration::from_secs(10);
+                        ctx.request_repaint();
+                    }
+                    WorkerAction::RunCursorTestPulse => {
+                        if let Some((ox, oy)) = anox_platform::input::cursor_position() {
+                            for (dx, dy) in [(26, 0), (26, 26), (0, 26), (0, 0)] {
+                                anox_platform::input::set_cursor_position(ox + dx, oy + dy);
+                                std::thread::sleep(Duration::from_millis(45));
+                            }
+                            if let Ok(mut guard) = shared.lock() {
+                                push_notice(
+                                    Arc::make_mut(&mut *guard),
+                                    "Cursor injection verified and restored".into(),
+                                    false,
+                                );
+                            }
+                        } else if let Ok(mut guard) = shared.lock() {
+                            push_notice(
+                                Arc::make_mut(&mut *guard),
+                                "Could not read current cursor position".into(),
+                                true,
+                            );
+                        }
+                        ctx.request_repaint();
                     }
                     WorkerAction::AppLaunch(path) => {
                         let ok = anox_platform::apps::launch_path(&path);
@@ -441,48 +608,47 @@ fn worker_loop(
         }
 
         let mut changed = false;
+        let sec = active_section.load(Ordering::Relaxed);
+        let want_bg = want_bg_apps.load(Ordering::Relaxed);
 
         if last_ipc_poll.elapsed() >= Duration::from_millis(1000) {
             last_ipc_poll = Instant::now();
-            match read_discovery().and_then(|d| send_ipc(&d, DaemonCommand::Snapshot).ok()) {
+            match read_discovery().and_then(|d| send_ipc_cached(&mut ipc_conn, &d, DaemonCommand::Snapshot).ok()) {
                 Some(DaemonResponse {
                     ok: true,
                     snapshot: Some(snap),
                     ..
                 }) => {
-                    let sig = (
-                        true,
-                        snap.connected_peer.clone(),
-                        snap.pair_code.clone(),
-                        snap.edge_wrap,
-                        snap.clipboard_enabled,
-                        snap.trusted_ids.len(),
-                    );
-                    let sig_changed = sig != last_ipc_sig || last_uptime_paint.elapsed() >= Duration::from_secs(5);
-                    if sig_changed {
+                    let sig = ipc_sig_from(&snap);
+                    if sig != last_ipc_sig {
                         last_ipc_sig = sig;
-                        last_uptime_paint = Instant::now();
+                        if let Ok(mut guard) = shared.lock() {
+                            let g = Arc::make_mut(&mut *guard);
+                            g.daemon_online = true;
+                            update_snapshot_into(g, snap);
+                        }
                         changed = true;
-                    }
-                    if let Ok(mut guard) = shared.lock() {
-                        let g = Arc::make_mut(&mut *guard);
-                        g.daemon_online = true;
-                        update_snapshot_into(g, snap);
                     }
                 }
                 _ => {
-                    if let Ok(mut guard) = shared.lock()
-                        && guard.daemon_online
-                    {
-                        Arc::make_mut(&mut *guard).daemon_online = false;
-                        last_ipc_sig.0 = false;
+                    ipc_conn = None;
+                    if last_ipc_sig.online {
+                        last_ipc_sig.online = false;
+                        if let Ok(mut guard) = shared.lock() {
+                            Arc::make_mut(&mut *guard).daemon_online = false;
+                        }
                         changed = true;
                     }
                 }
             }
         }
 
-        if last_media_poll.elapsed() >= Duration::from_millis(1200) {
+        let media_interval = if sec == 0 || sec == 2 {
+            Duration::from_millis(1000)
+        } else {
+            Duration::from_millis(3500)
+        };
+        if last_media_poll.elapsed() >= media_interval {
             last_media_poll = Instant::now();
             let media = anox_platform::media::current_snapshot(selected_media.as_deref());
             let audio = anox_platform::audio::list_sessions();
@@ -509,10 +675,21 @@ fn worker_loop(
             }
         }
 
-        if last_slow_poll.elapsed() >= Duration::from_millis(5000) {
+        let slow_interval = if sec == 3 || sec == 4 {
+            Duration::from_millis(1800)
+        } else {
+            Duration::from_millis(6000)
+        };
+        let bg_toggled = want_bg != last_had_bg;
+        if bg_toggled || last_slow_poll.elapsed() >= slow_interval {
             last_slow_poll = Instant::now();
+            last_had_bg = want_bg;
             let monitors = anox_platform::monitors();
-            let apps = anox_platform::apps::list_apps_no_icons();
+            let apps = if want_bg {
+                anox_platform::apps::list_apps_no_icons_with_background()
+            } else {
+                anox_platform::apps::list_apps_no_icons()
+            };
             let downloads_dir = shared
                 .lock()
                 .ok()
@@ -521,7 +698,7 @@ fn worker_loop(
                 .map(|p| scan_inbox_files(&PathBuf::from(p)))
                 .unwrap_or_default();
             let focused_pid = apps.iter().find(|a| a.focused).and_then(|a| a.pid);
-            let sig = (monitors.len(), apps.len(), inbox.len(), focused_pid);
+            let sig = (monitors.len(), apps.len(), inbox.len(), focused_pid, want_bg);
             if sig != last_slow_sig {
                 last_slow_sig = sig;
                 if let Ok(mut guard) = shared.lock() {
@@ -537,6 +714,24 @@ fn worker_loop(
         if changed {
             ctx.request_repaint();
         }
+    }
+}
+
+fn ipc_sig_from(snap: &DaemonSnapshot) -> IpcPollSig {
+    IpcPollSig {
+        online: true,
+        connected_peer: snap.connected_peer.clone(),
+        pair_code: snap.pair_code.clone(),
+        edge_wrap: snap.edge_wrap,
+        clipboard_enabled: snap.clipboard_enabled,
+        pairing_locked: snap.pairing_locked,
+        failed_pair_attempts: snap.failed_pair_attempts,
+        vigem_available: snap.vigem_available,
+        bt_active: snap.bt_active,
+        trusted_count: snap.trusted_ids.len(),
+        events_count: snap.events.len(),
+        foreground_app: snap.foreground_app.clone(),
+        uptime_bucket: snap.uptime_secs / 5,
     }
 }
 

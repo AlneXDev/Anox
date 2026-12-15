@@ -310,6 +310,51 @@ pub fn apply_dark_theme(ctx: &egui::Context, p: Palette) {
     });
 }
 
+pub fn draw_ambient_backdrop(painter: &egui::Painter, rect: Rect, p: Palette) {
+    let glow_a = with_alpha(p.accent, if p.is_light { 16 } else { 20 });
+    let glow_b = with_alpha(p.partner, if p.is_light { 12 } else { 15 });
+    let zero = Color32::TRANSPARENT;
+
+    // Top-right soft radial accent wash built as a lightweight triangle fan (0 texture cost).
+    let tr_center = Pos2::new(rect.right() - rect.width() * 0.14, rect.top() + rect.height() * 0.08);
+    let tr_radius = rect.width().max(rect.height()) * 0.62;
+    push_radial_fan(painter, tr_center, tr_radius, glow_a, zero);
+
+    // Bottom-left soft secondary partner wash.
+    let bl_center = Pos2::new(rect.left() + rect.width() * 0.20, rect.bottom() - rect.height() * 0.04);
+    let bl_radius = rect.width().max(rect.height()) * 0.48;
+    push_radial_fan(painter, bl_center, bl_radius, glow_b, zero);
+}
+
+fn push_radial_fan(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    inner: Color32,
+    outer: Color32,
+) {
+    const SEGMENTS: usize = 24;
+    let mut mesh = Mesh::default();
+    mesh.vertices.push(egui::epaint::Vertex {
+        pos: center,
+        uv: Pos2::ZERO,
+        color: inner,
+    });
+    for i in 0..=SEGMENTS {
+        let ang = (i as f32 / SEGMENTS as f32) * std::f32::consts::TAU;
+        let (s, c) = ang.sin_cos();
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: Pos2::new(center.x + c * radius, center.y + s * radius),
+            uv: Pos2::ZERO,
+            color: outer,
+        });
+    }
+    for i in 1..=SEGMENTS as u32 {
+        mesh.add_triangle(0, i, i + 1);
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
 pub fn draw_glass_panel(
     ui: &mut egui::Ui,
     chrome: bool,
@@ -317,15 +362,65 @@ pub fn draw_glass_panel(
     custom_margin: Option<Margin>,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    Frame::NONE
+    let resp = Frame::NONE
         .fill(if chrome { p.glass_chrome } else { p.glass_fill })
         .stroke(Stroke::new(1.0, p.rim_subtle))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(11))
         .inner_margin(custom_margin.unwrap_or_else(|| Margin::same(20)))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             content(ui);
         });
+    // Crisp top-edge specular rim for layered glass depth.
+    let r = resp.response.rect;
+    if r.width() > 32.0 {
+        let top_col = Color32::from_rgba_unmultiplied(
+            255,
+            255,
+            255,
+            if p.is_light { 120 } else { 14 },
+        );
+        ui.painter().line_segment(
+            [Pos2::new(r.left() + 12.0, r.top() + 0.5), Pos2::new(r.right() - 12.0, r.top() + 0.5)],
+            Stroke::new(1.0, top_col),
+        );
+    }
+}
+
+pub fn draw_hero_surface(
+    ui: &mut egui::Ui,
+    p: Palette,
+    custom_margin: Option<Margin>,
+    content: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
+    let resp = Frame::NONE
+        .fill(p.glass_chrome)
+        .stroke(Stroke::new(
+            1.0,
+            if p.is_light {
+                p.rim_subtle
+            } else {
+                with_alpha(p.accent, 34)
+            },
+        ))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(custom_margin.unwrap_or_else(|| Margin::same(26)))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            content(ui);
+        })
+        .response;
+    let r = resp.rect;
+    if r.width() > 40.0 {
+        ui.painter().line_segment(
+            [Pos2::new(r.left() + 16.0, r.top() + 0.5), Pos2::new(r.right() - 16.0, r.top() + 0.5)],
+            Stroke::new(
+                1.0,
+                with_alpha(p.accent, if p.is_light { 55 } else { 42 }),
+            ),
+        );
+    }
+    resp
 }
 
 /// Rounded squircle monogram badge for running windows and launcher items.
@@ -482,7 +577,7 @@ pub fn paint_live_link_visual(
         if connected { p.accent } else { p.text_tertiary },
     );
 
-    // Link beam + animated pulse dot between phone and PC
+    // Link beam + animated pulse waves between phone and PC
     let x0 = phone.right() + 5.0;
     let x1 = mon.left() - 5.0;
     let y = c.y - 2.0;
@@ -491,9 +586,45 @@ pub fn paint_live_link_visual(
         Stroke::new(1.4, with_alpha(accent, if connected { 145 } else { 70 })),
     );
     if connected {
+        let wave_r = 22.0 + pulse * 18.0;
+        let wave_a = ((1.0 - pulse) * 70.0) as u8;
+        painter.circle_stroke(
+            Pos2::new((x0 + x1) * 0.5, y),
+            wave_r,
+            Stroke::new(1.1, with_alpha(accent, wave_a)),
+        );
         let dot_x = egui::lerp(x0..=x1, pulse.clamp(0.0, 1.0));
         painter.circle_filled(Pos2::new(dot_x, y), 4.8, with_alpha(accent, 55));
         painter.circle_filled(Pos2::new(dot_x, y), 2.6, accent);
+    }
+}
+
+pub fn paint_shield_icon(painter: &egui::Painter, rect: Rect, locked: bool, color: Color32) {
+    let c = rect.center();
+    let w = rect.width() * 0.38;
+    let h = rect.height() * 0.44;
+    let top_l = Pos2::new(c.x - w, c.y - h * 0.65);
+    let top_c = Pos2::new(c.x, c.y - h);
+    let top_r = Pos2::new(c.x + w, c.y - h * 0.65);
+    let mid_l = Pos2::new(c.x - w, c.y + h * 0.15);
+    let mid_r = Pos2::new(c.x + w, c.y + h * 0.15);
+    let bot = Pos2::new(c.x, c.y + h);
+    let s = Stroke::new(1.45, color);
+    for seg in [
+        [top_c, top_r],
+        [top_r, mid_r],
+        [mid_r, bot],
+        [bot, mid_l],
+        [mid_l, top_l],
+        [top_l, top_c],
+    ] {
+        painter.line_segment(seg, s);
+    }
+    if locked {
+        painter.circle_filled(c, 2.2, color);
+    } else {
+        painter.line_segment([Pos2::new(c.x - 2.6, c.y + 0.4), Pos2::new(c.x - 0.6, c.y + 2.4)], s);
+        painter.line_segment([Pos2::new(c.x - 0.6, c.y + 2.4), Pos2::new(c.x + 3.0, c.y - 2.0)], s);
     }
 }
 
@@ -1217,4 +1348,181 @@ pub fn paint_anox_splash_mark(
 
 pub fn build_app_icon_rgba() -> Vec<u8> {
     anox_platform::build_anox_icon_rgba(32)
+}
+
+#[derive(Clone)]
+struct CachedQrTexture {
+    key: (String, Color32, bool),
+    tex: egui::TextureHandle,
+}
+
+#[inline]
+fn is_qr_finder(r: usize, c: usize, dim: usize) -> bool {
+    (r < 7 && c < 7) || (r < 7 && c + 7 >= dim) || (r + 7 >= dim && c < 7)
+}
+
+/// Rasterizes the stylised Anox QR matrix into a crisp GPU texture cached per URI + theme,
+/// eliminating 1,300+ per-frame vector primitives on desktop redraws.
+pub fn get_or_build_qr_texture(
+    ctx: &egui::Context,
+    uri: &str,
+    dim: usize,
+    cells: &[bool],
+    p: Palette,
+) -> egui::TextureHandle {
+    let key = (uri.to_string(), p.accent, p.is_light);
+    let cache_id = egui::Id::unique("anox_qr_tex_cache_v1");
+    if let Some(cached) = ctx.data(|d| d.get_temp::<CachedQrTexture>(cache_id))
+        && cached.key == key
+    {
+        return cached.tex;
+    }
+
+    const TEX_PX: usize = 360;
+    let accent_luma = (0.2126 * (p.accent.r() as f32)
+        + 0.7152 * (p.accent.g() as f32)
+        + 0.0722 * (p.accent.b() as f32))
+        / 255.0;
+    let qr_accent = if accent_luma > 0.65 { p.partner } else { p.accent };
+
+    let card_bg = if p.is_light {
+        Color32::from_rgb(0xFF, 0xFF, 0xFF)
+    } else {
+        blend_color(Color32::from_rgb(0xF1, 0xF4, 0xF7), qr_accent, 0.06)
+    };
+    let ink = if p.is_light {
+        Color32::from_rgb(0x0D, 0x11, 0x17)
+    } else {
+        blend_color(Color32::from_rgb(0x0A, 0x0E, 0x13), qr_accent, 0.07)
+    };
+    let pupil_col = if p.is_light {
+        ink
+    } else {
+        blend_color(ink, qr_accent, 0.20)
+    };
+
+    let mut rgba = vec![0u8; TEX_PX * TEX_PX * 4];
+    for chunk in rgba.chunks_exact_mut(4) {
+        chunk[0] = card_bg.r();
+        chunk[1] = card_bg.g();
+        chunk[2] = card_bg.b();
+        chunk[3] = 255;
+    }
+
+    let pad = (TEX_PX as f32) * 4.0 / (dim as f32 + 8.0);
+    let inner = (TEX_PX as f32) - pad * 2.0;
+    let cell = inner / (dim as f32);
+    let center_mod = (dim as f32) * 0.5;
+    let cut_half = (dim as f32 * 0.128).max(3.2);
+
+    let blend_px = |buf: &mut [u8], px: usize, py: usize, fg: Color32, cov: f32| {
+        if px >= TEX_PX || py >= TEX_PX || cov <= 0.004 {
+            return;
+        }
+        let cov = cov.clamp(0.0, 1.0);
+        let idx = (py * TEX_PX + px) * 4;
+        for ch in 0..3 {
+            let bg_v = buf[idx + ch] as f32;
+            let fg_v = [fg.r(), fg.g(), fg.b()][ch] as f32;
+            buf[idx + ch] = (bg_v + (fg_v - bg_v) * cov).round() as u8;
+        }
+    };
+
+    let draw_disk = |buf: &mut [u8], cx: f32, cy: f32, r: f32, col: Color32| {
+        let min_x = ((cx - r - 1.5).floor().max(0.0)) as usize;
+        let max_x = ((cx + r + 1.5).ceil().min((TEX_PX - 1) as f32)) as usize;
+        let min_y = ((cy - r - 1.5).floor().max(0.0)) as usize;
+        let max_y = ((cy + r + 1.5).ceil().min((TEX_PX - 1) as f32)) as usize;
+        for py in min_y..=max_y {
+            for px in min_x..=max_x {
+                let d = ((px as f32 + 0.5 - cx).hypot(py as f32 + 0.5 - cy)) - r;
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                blend_px(buf, px, py, col, cov);
+            }
+        }
+    };
+
+    let draw_round_box = |buf: &mut [u8], x0: f32, y0: f32, x1: f32, y1: f32, cr: f32, col: Color32| {
+        let cx = (x0 + x1) * 0.5;
+        let cy = (y0 + y1) * 0.5;
+        let hx = ((x1 - x0) * 0.5 - cr).max(0.0);
+        let hy = ((y1 - y0) * 0.5 - cr).max(0.0);
+        let min_x = ((x0 - 1.5).floor().max(0.0)) as usize;
+        let max_x = ((x1 + 1.5).ceil().min((TEX_PX - 1) as f32)) as usize;
+        let min_y = ((y0 - 1.5).floor().max(0.0)) as usize;
+        let max_y = ((y1 + 1.5).ceil().min((TEX_PX - 1) as f32)) as usize;
+        for py in min_y..=max_y {
+            for px in min_x..=max_x {
+                let qx = (px as f32 + 0.5 - cx).abs() - hx;
+                let qy = (py as f32 + 0.5 - cy).abs() - hy;
+                let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - cr;
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                blend_px(buf, px, py, col, cov);
+            }
+        }
+    };
+
+    // Finder rings (outer rounded ring + cutout + center pupil)
+    for (fc, fr) in [
+        (0.0_f32, 0.0_f32),
+        ((dim.saturating_sub(7)) as f32, 0.0_f32),
+        (0.0_f32, (dim.saturating_sub(7)) as f32),
+    ] {
+        let fx0 = pad + fc * cell;
+        let fy0 = pad + fr * cell;
+        let fw = 7.0 * cell;
+        draw_round_box(&mut rgba, fx0, fy0, fx0 + fw, fy0 + fw, cell * 1.9, ink);
+        draw_round_box(
+            &mut rgba,
+            fx0 + cell,
+            fy0 + cell,
+            fx0 + 6.0 * cell,
+            fy0 + 6.0 * cell,
+            cell * 1.1,
+            card_bg,
+        );
+        draw_round_box(
+            &mut rgba,
+            fx0 + 2.0 * cell,
+            fy0 + 2.0 * cell,
+            fx0 + 5.0 * cell,
+            fy0 + 5.0 * cell,
+            cell * 0.9,
+            pupil_col,
+        );
+    }
+
+    // Data dots
+    let dot_r = (cell * 0.44).max(1.2);
+    for r in 0..dim {
+        let cy = pad + (r as f32 + 0.5) * cell;
+        for c in 0..dim {
+            if is_qr_finder(r, c, dim) {
+                continue;
+            }
+            let cx_mod = c as f32 + 0.5;
+            let cy_mod = r as f32 + 0.5;
+            if (cx_mod - center_mod).abs() < cut_half && (cy_mod - center_mod).abs() < cut_half {
+                continue;
+            }
+            if !cells.get(r * dim + c).copied().unwrap_or(false) {
+                continue;
+            }
+            let cx = pad + cx_mod * cell;
+            draw_disk(&mut rgba, cx, cy, dot_r, ink);
+        }
+    }
+
+    let img = egui::ColorImage::from_rgba_unmultiplied([TEX_PX, TEX_PX], &rgba);
+    let tex = ctx.load_texture("anox-qr-cached", img, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| {
+        d.insert_temp(
+            cache_id,
+            CachedQrTexture {
+                key,
+                tex: tex.clone(),
+            },
+        );
+    });
+    tex
 }

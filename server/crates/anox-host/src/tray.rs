@@ -73,8 +73,9 @@ pub fn run_lightweight_tray(info: HostUiInfo) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("creating tray icon: {e}"))?;
 
     let menu_open = MenuItem::new("Open Control Center", true, None);
+    let initial_code = info.state.pair_code();
     let menu_copy = MenuItem::new(
-        format!("Copy Pair Code ({})", info.state.pair_code),
+        format!("Copy Pair Code ({initial_code})"),
         true,
         None,
     );
@@ -100,7 +101,7 @@ pub fn run_lightweight_tray(info: HostUiInfo) -> Result<()> {
             "Anox — {}:{} ({})",
             info.lan_ip,
             info.control_addr.port(),
-            info.state.pair_code
+            initial_code
         ))
         .with_icon(tray_icon)
         .build()
@@ -133,7 +134,8 @@ pub fn run_lightweight_tray(info: HostUiInfo) -> Result<()> {
             if ev.id == open_id {
                 launch_dashboard_app();
             } else if ev.id == copy_id {
-                let _ = anox_platform::clipboard::set_text(&info.state.pair_code);
+                let code = info.state.pair_code();
+                let _ = anox_platform::clipboard::set_text(&code);
                 info!("pair code copied from tray menu");
             } else if ev.id == panic_id {
                 anox_platform::input::release_stuck_keys();

@@ -40,6 +40,12 @@ pub struct DaemonSnapshot {
     pub foreground_title: Option<String>,
     #[serde(default)]
     pub vigem_available: bool,
+    #[serde(default)]
+    pub pairing_locked: bool,
+    #[serde(default)]
+    pub failed_pair_attempts: u32,
+    #[serde(default)]
+    pub bt_active: bool,
     pub events: Vec<DaemonEvent>,
 }
 
@@ -57,6 +63,9 @@ pub enum DaemonCommand {
     SetClipboardEnabled { enabled: bool },
     RevokeDevice { device_id: String },
     RevokeAllDevices,
+    RotatePairCode,
+    SetPairingLocked { enabled: bool },
+    ClearEvents,
     ReleaseStuckKeys,
     DisconnectPeer,
     Shutdown,

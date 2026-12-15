@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -62,12 +62,14 @@ pub struct HostState {
     identity: Identity,
     host_pin: String,
     pub host_name: String,
-    pub pair_code: String,
+    pair_code: Mutex<String>,
     pub input_port: u16,
     started_at: Instant,
     trusted_path: Option<PathBuf>,
     trusted: Mutex<HashMap<String, String>>,
     rate_limits: Mutex<HashMap<IpAddr, FailRecord>>,
+    pairing_locked: AtomicBool,
+    failed_attempts: AtomicU32,
     edge_wrap: AtomicBool,
     session_seq: AtomicU64,
     active_gen: AtomicU64,
@@ -111,12 +113,14 @@ impl HostState {
             identity,
             host_pin,
             host_name,
-            pair_code,
+            pair_code: Mutex::new(pair_code),
             input_port,
             started_at: Instant::now(),
             trusted_path,
             trusted: Mutex::new(trusted),
             rate_limits: Mutex::new(HashMap::new()),
+            pairing_locked: AtomicBool::new(false),
+            failed_attempts: AtomicU32::new(0),
             edge_wrap: AtomicBool::new(false),
             session_seq: AtomicU64::new(0),
             active_gen: AtomicU64::new(0),
@@ -150,6 +154,51 @@ impl HostState {
             .lock()
             .map(|g| g.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    pub fn clear_events(&self) {
+        if let Ok(mut guard) = self.events.lock() {
+            guard.clear();
+        }
+        self.push_event("info", "Cleared host activity log");
+    }
+
+    pub fn pair_code(&self) -> String {
+        self.pair_code
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn rotate_pair_code(&self) -> String {
+        let next = random_code();
+        if let Ok(mut guard) = self.pair_code.lock() {
+            *guard = next.clone();
+        }
+        self.push_event("action", format!("Rotated pairing code to {next}"));
+        next
+    }
+
+    pub fn pairing_locked(&self) -> bool {
+        self.pairing_locked.load(Ordering::Acquire)
+    }
+
+    pub fn set_pairing_locked(&self, locked: bool) {
+        let prev = self.pairing_locked.swap(locked, Ordering::Release);
+        if prev != locked {
+            self.push_event(
+                if locked { "warn" } else { "action" },
+                if locked {
+                    "Pairing lock enabled — new unknown devices paused"
+                } else {
+                    "Pairing lock disabled — ready for new devices"
+                },
+            );
+        }
+    }
+
+    pub fn failed_attempts(&self) -> u32 {
+        self.failed_attempts.load(Ordering::Relaxed)
     }
 
     pub fn edge_wrap(&self) -> bool {
@@ -322,9 +371,18 @@ impl HostState {
             _ => false,
         };
 
-        let code_valid = !code.trim().is_empty() && code_matches(&self.pair_code, code.trim());
+        let current_code = self.pair_code();
+        let code_valid = !code.trim().is_empty() && code_matches(&current_code, code.trim());
+
+        if !token_valid && self.pairing_locked() {
+            self.failed_attempts.fetch_add(1, Ordering::Relaxed);
+            warn!(%peer_ip, "pairing refused: pairing lock enabled");
+            self.push_event("warn", format!("Blocked new pairing attempt from {peer_ip} (Pairing Lock active)"));
+            return Err("new pairings are paused on this PC".into());
+        }
 
         if !token_valid && !code_valid {
+            self.failed_attempts.fetch_add(1, Ordering::Relaxed);
             self.record_failure(peer_ip);
             warn!(%peer_ip, "pairing refused: invalid code or trust token");
             self.push_event("warn", format!("Refused pairing attempt from {peer_ip}"));
@@ -502,7 +560,7 @@ fn load_or_create_identity(dir: Option<&std::path::Path>) -> Result<Identity> {
             }
         }
         let id = Identity::generate()?;
-        let _ = fs::write(&path, id.secret_bytes());
+        write_private_atomic(&path, &id.secret_bytes());
         return Ok(id);
     }
     Identity::generate().map_err(Into::into)
@@ -517,7 +575,15 @@ fn load_trusted(path: &std::path::Path) -> HashMap<String, String> {
 
 fn save_trusted(path: &std::path::Path, map: &HashMap<String, String>) {
     if let Ok(json) = serde_json::to_string_pretty(map) {
-        let _ = fs::write(path, json);
+        write_private_atomic(path, json.as_bytes());
+    }
+}
+
+fn write_private_atomic(path: &std::path::Path, bytes: &[u8]) {
+    let tmp = path.with_extension("tmp");
+    if fs::write(&tmp, bytes).is_ok() {
+        let _ = fs::remove_file(path);
+        let _ = fs::rename(&tmp, path);
     }
 }
 
@@ -639,5 +705,61 @@ mod tests {
             .err()
             .expect("cooldown should block even valid code temporarily");
         assert!(err.contains("retry in"), "{err}");
+    }
+
+    #[test]
+    fn pairing_lock_blocks_new_codes_but_allows_trusted_tokens() {
+        let state = HostState::new("Test".into(), 47633, Some("ABC-123".into())).unwrap();
+        let trusted_phone = Identity::generate().unwrap();
+        let unknown_phone = Identity::generate().unwrap();
+        let ip = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 42));
+
+        let grant = state
+            .pair(
+                ip,
+                "ABC-123",
+                &trusted_phone.public_base64(),
+                Some("trusted-1"),
+                None,
+                true,
+            )
+            .unwrap();
+        let tok = grant.trust_token.unwrap();
+
+        state.set_pairing_locked(true);
+        assert!(state.pairing_locked());
+
+        // New unknown device with valid code must be refused while locked.
+        assert!(
+            state
+                .pair(
+                    ip,
+                    "ABC-123",
+                    &unknown_phone.public_base64(),
+                    Some("stranger"),
+                    None,
+                    false
+                )
+                .is_err()
+        );
+        assert!(state.failed_attempts() >= 1);
+
+        // Remembered trusted device still reconnects cleanly.
+        assert!(
+            state
+                .pair(
+                    ip,
+                    "",
+                    &trusted_phone.public_base64(),
+                    Some("trusted-1"),
+                    Some(&tok),
+                    true
+                )
+                .is_ok()
+        );
+
+        let rotated = state.rotate_pair_code();
+        assert_ne!(rotated, "ABC-123");
+        assert_eq!(state.pair_code(), rotated);
     }
 }

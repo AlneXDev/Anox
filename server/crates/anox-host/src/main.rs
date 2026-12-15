@@ -186,25 +186,13 @@ async fn run_server(
         Some(ip) => ip.to_string(),
         None => addr.ip().to_string(),
     };
-    let pair_uri = build_pair_uri(&lan_ip, addr.port(), &state.pair_code, state.pin(), &args.name);
-    print_banner(&lan_ip, &addr, input_port, &state.pair_code, state.pin(), &args.name, &pair_uri);
+    let initial_code = state.pair_code();
+    let pair_uri = build_pair_uri(&lan_ip, addr.port(), &initial_code, state.pin(), &args.name);
+    print_banner(&lan_ip, &addr, input_port, &initial_code, state.pin(), &args.name, &pair_uri);
     info!(%addr, input_port, "control plane listening");
 
     // Unadorned line so scripts and the Phase 0 acceptance check can grep it.
     println!("anox-host listening on {addr}");
-
-    let _ipc_guard = ipc_server::start(Arc::new(ipc_server::IpcContext {
-        state: Arc::clone(&state),
-        clipboard: Arc::clone(&clipboard),
-        foreground: Arc::clone(&foreground),
-        lan_ip: lan_ip.clone(),
-        control_addr: addr,
-        pair_uri: pair_uri.clone(),
-        allow_shell: args.allow_shell,
-        shutdown: Arc::clone(&shutdown),
-        shutdown_flag: Arc::clone(&shutdown_flag),
-    }))
-    .await?;
 
     let bt_ctx = SessionContext {
         state: Arc::clone(&state),
@@ -215,6 +203,19 @@ async fn run_server(
         allow_shell: args.allow_shell,
     };
     let _bt = bluetooth::start(tokio::runtime::Handle::current(), bt_ctx);
+
+    let _ipc_guard = ipc_server::start(Arc::new(ipc_server::IpcContext {
+        state: Arc::clone(&state),
+        clipboard: Arc::clone(&clipboard),
+        foreground: Arc::clone(&foreground),
+        lan_ip: lan_ip.clone(),
+        control_addr: addr,
+        bt_active: _bt.is_some(),
+        allow_shell: args.allow_shell,
+        shutdown: Arc::clone(&shutdown),
+        shutdown_flag: Arc::clone(&shutdown_flag),
+    }))
+    .await?;
 
     if let Some(tx) = ready_tx {
         let _ = tx.send(Ok(tray::HostUiInfo {
@@ -359,7 +360,7 @@ async fn init_server(
     ))
 }
 
-fn build_pair_uri(ip: &str, port: u16, pair_code: &str, pin: &str, name: &str) -> String {
+pub(crate) fn build_pair_uri(ip: &str, port: u16, pair_code: &str, pin: &str, name: &str) -> String {
     format!(
         "anox://pair?host={ip}&port={port}&code={pair_code}&pin={pin}&name={}",
         url_encode_component(name),

@@ -26,7 +26,7 @@ pub struct IpcContext {
     pub foreground: Arc<ForegroundHub>,
     pub lan_ip: String,
     pub control_addr: SocketAddr,
-    pub pair_uri: String,
+    pub bt_active: bool,
     pub allow_shell: bool,
     pub shutdown: Arc<Notify>,
     pub shutdown_flag: Arc<AtomicBool>,
@@ -81,7 +81,11 @@ pub async fn start(ctx: Arc<IpcContext>) -> Result<DiscoveryGuard> {
             host_name: ctx.state.host_name.clone(),
         };
         if let Ok(json) = serde_json::to_string_pretty(&info) {
-            let _ = fs::write(p, json);
+            let tmp = p.with_extension("tmp");
+            if fs::write(&tmp, json).is_ok() {
+                let _ = fs::remove_file(p);
+                let _ = fs::rename(&tmp, p);
+            }
         }
     }
 
@@ -200,6 +204,22 @@ fn execute_command(ctx: &IpcContext, cmd: DaemonCommand) -> DaemonResponse {
             let removed = ctx.state.revoke_all_trusted();
             msg = Some(format!("Revoked {removed} trusted device(s)"));
         }
+        DaemonCommand::RotatePairCode => {
+            let next = ctx.state.rotate_pair_code();
+            msg = Some(format!("New pairing code: {next}"));
+        }
+        DaemonCommand::SetPairingLocked { enabled } => {
+            ctx.state.set_pairing_locked(enabled);
+            msg = Some(if enabled {
+                "Pairing lock active — new unknown phones blocked".into()
+            } else {
+                "Pairing unlocked — ready for QR or code pairing".into()
+            });
+        }
+        DaemonCommand::ClearEvents => {
+            ctx.state.clear_events();
+            msg = Some("Cleared host activity log".into());
+        }
         DaemonCommand::ReleaseStuckKeys => {
             anox_platform::input::release_stuck_keys();
             ctx.state.push_event("action", "Released all held modifier/input keys");
@@ -230,6 +250,14 @@ fn execute_command(ctx: &IpcContext, cmd: DaemonCommand) -> DaemonResponse {
 
 fn build_snapshot(ctx: &IpcContext) -> DaemonSnapshot {
     let fg = ctx.foreground.latest();
+    let pair_code = ctx.state.pair_code();
+    let pair_uri = crate::build_pair_uri(
+        &ctx.lan_ip,
+        ctx.control_addr.port(),
+        &pair_code,
+        ctx.state.pin(),
+        &ctx.state.host_name,
+    );
     DaemonSnapshot {
         pid: std::process::id(),
         uptime_secs: ctx.state.uptime_secs(),
@@ -237,8 +265,8 @@ fn build_snapshot(ctx: &IpcContext) -> DaemonSnapshot {
         lan_ip: ctx.lan_ip.clone(),
         control_port: ctx.control_addr.port(),
         input_port: ctx.state.input_port,
-        pair_code: ctx.state.pair_code.clone(),
-        pair_uri: ctx.pair_uri.clone(),
+        pair_code,
+        pair_uri,
         pin: ctx.state.pin().to_string(),
         connected_peer: ctx.state.connected_peer(),
         edge_wrap: ctx.state.edge_wrap(),
@@ -250,6 +278,9 @@ fn build_snapshot(ctx: &IpcContext) -> DaemonSnapshot {
         foreground_app: fg.as_ref().map(|f| f.exe.clone()),
         foreground_title: fg.map(|f| f.title),
         vigem_available: anox_platform::gamepad::is_vigem_available(),
+        pairing_locked: ctx.state.pairing_locked(),
+        failed_pair_attempts: ctx.state.failed_attempts(),
+        bt_active: ctx.bt_active,
         events: ctx.state.events(),
     }
 }

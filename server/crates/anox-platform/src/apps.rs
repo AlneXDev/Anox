@@ -124,6 +124,11 @@ pub fn list_apps_no_icons() -> Vec<DesktopApp> {
     list_apps_inner(false, false)
 }
 
+/// Fast process + background app + Start Menu enumeration skipping icon extraction & PNG encoding.
+pub fn list_apps_no_icons_with_background() -> Vec<DesktopApp> {
+    list_apps_inner(false, true)
+}
+
 fn list_apps_inner(fetch_icons: bool, include_background: bool) -> Vec<DesktopApp> {
     let co = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let fg = unsafe { GetForegroundWindow() };
