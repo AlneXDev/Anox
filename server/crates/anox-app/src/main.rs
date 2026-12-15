@@ -25,7 +25,7 @@ mod theme;
 use ipc_client::{DashboardBridge, LiveState, WorkerAction};
 use theme::{
     DesktopTheme, NavIcon, Palette, TransportIcon, WindowControlKind, accent_pill_button,
-    animated_pill_switch, app_monogram_badge, apply_dark_theme, build_app_icon_rgba,
+    animated_pill_switch, app_monogram_badge, apply_dark_theme, build_theme_icon_data,
     chrome_window_button, danger_pill_button, device_icon_badge, draw_ambient_backdrop,
     draw_glass_panel, draw_hero_surface, file_ext_badge, get_or_build_qr_texture, glass_slider,
     group_action_row, group_info_row, group_toggle_row, hairline_divider, install_system_fonts,
@@ -198,12 +198,11 @@ fn main() -> Result<()> {
             }
         };
 
-    let icon_rgba = build_app_icon_rgba();
-    let app_icon = egui::IconData {
-        rgba: icon_rgba,
-        width: 32,
-        height: 32,
-    };
+    let initial_theme = theme_file_path()
+        .and_then(|p| fs::read_to_string(p).ok())
+        .map(|raw| DesktopTheme::from_id(&raw))
+        .unwrap_or(DesktopTheme::Flux);
+    let app_icon = build_theme_icon_data(initial_theme);
 
     let launch = parse_launch_args();
 
@@ -310,6 +309,9 @@ impl AnoxDashboardApp {
     fn select_theme(&mut self, ctx: &egui::Context, next: DesktopTheme) {
         self.theme = next;
         apply_dark_theme(ctx, next.palette());
+        ctx.send_viewport_cmd(ViewportCommand::Icon(Some(std::sync::Arc::new(
+            build_theme_icon_data(next),
+        ))));
         if let Some(ref p) = self.theme_path {
             if let Some(parent) = p.parent() {
                 let _ = fs::create_dir_all(parent);

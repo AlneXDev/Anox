@@ -67,8 +67,26 @@ pub fn launch_dashboard_app() {
     }
 }
 
+fn read_desktop_theme_id() -> String {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return "flux".to_string();
+    };
+    let path = std::path::PathBuf::from(local)
+        .join("AnoxRemote")
+        .join("desktop_theme.txt");
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "flux".to_string())
+}
+
 pub fn run_lightweight_tray(info: HostUiInfo) -> Result<()> {
-    let icon_rgba = anox_platform::build_anox_icon_rgba(32);
+    let mut active_theme_id = read_desktop_theme_id();
+    let icon_rgba = anox_platform::build_anox_themed_icon_rgba(
+        32,
+        anox_platform::theme_emblem_stops(&active_theme_id),
+    );
     let tray_icon = Icon::from_rgba(icon_rgba, 32, 32)
         .map_err(|e| anyhow::anyhow!("creating tray icon: {e}"))?;
 
@@ -109,6 +127,7 @@ pub fn run_lightweight_tray(info: HostUiInfo) -> Result<()> {
 
     let tray_rx = TrayIconEvent::receiver();
     let menu_rx = MenuEvent::receiver();
+    let mut last_theme_poll = Instant::now();
 
     while !info.shutdown_flag.load(Ordering::Acquire) {
         if !anox_platform::apps::pump_messages_once() {
@@ -143,6 +162,21 @@ pub fn run_lightweight_tray(info: HostUiInfo) -> Result<()> {
             } else if ev.id == quit_id {
                 info.shutdown_flag.store(true, Ordering::Release);
                 break;
+            }
+        }
+
+        if last_theme_poll.elapsed() >= Duration::from_millis(1200) {
+            last_theme_poll = Instant::now();
+            let next_theme_id = read_desktop_theme_id();
+            if next_theme_id != active_theme_id {
+                let next_rgba = anox_platform::build_anox_themed_icon_rgba(
+                    32,
+                    anox_platform::theme_emblem_stops(&next_theme_id),
+                );
+                if let Ok(next_icon) = Icon::from_rgba(next_rgba, 32, 32) {
+                    let _ = _tray.set_icon(Some(next_icon));
+                    active_theme_id = next_theme_id;
+                }
             }
         }
 

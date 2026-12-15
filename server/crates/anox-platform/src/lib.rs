@@ -329,10 +329,48 @@ fn liquid_fbm(mut x: f32, mut y: f32) -> f32 {
     v
 }
 
-/// Evaluates the marbled cobalt-blue -> electric-cyan -> aqua-mint -> vivid-lime liquid shader
-/// continuously across normalized coordinates `(fx, fy)` in `[0, 1]^2`.
+/// Default Flux liquid cyan-lime 4-stop color ramp.
+pub const FLUX_EMBLEM_STOPS: [(u8, u8, u8); 4] = [
+    (20, 108, 255),
+    (0, 212, 255),
+    (46, 238, 168),
+    (166, 255, 58),
+];
+
+/// Returns the 4-stop marbled emblem ramp matching a desktop theme ID (`flux`, `anox`, `paper`, `forest`, `ocean`).
+pub fn theme_emblem_stops(theme_id: &str) -> [(u8, u8, u8); 4] {
+    match theme_id.trim().to_ascii_lowercase().as_str() {
+        "anox" | "obsidian" => [
+            (138, 152, 178),
+            (195, 204, 220),
+            (232, 237, 245),
+            (255, 255, 255),
+        ],
+        "paper" | "alabaster" | "light" => [
+            (18, 22, 28),
+            (48, 56, 70),
+            (84, 94, 114),
+            (122, 134, 156),
+        ],
+        "forest" => [
+            (16, 148, 98),
+            (35, 168, 115),
+            (60, 224, 148),
+            (144, 247, 174),
+        ],
+        "ocean" | "cobalt" => [
+            (30, 100, 228),
+            (53, 176, 255),
+            (53, 214, 200),
+            (148, 242, 255),
+        ],
+        _ => FLUX_EMBLEM_STOPS,
+    }
+}
+
+/// Evaluates a marbled 4-stop fluid water-caustic shader continuously across `(fx, fy)` in `[0, 1]^2`.
 #[inline]
-fn liquid_emblem_rgb(fx: f32, fy: f32) -> (f32, f32, f32) {
+fn marbled_emblem_rgb(fx: f32, fy: f32, stops: [(u8, u8, u8); 4]) -> (f32, f32, f32) {
     let wx = liquid_fbm(fx * 3.8 + 1.2, fy * 3.8 + 0.7);
     let wy = liquid_fbm(fx * 3.8 + 5.4, fy * 3.8 + 2.9);
     let flow = liquid_fbm(fx * 3.2 + wx * 1.65, fy * 3.2 + wy * 1.65);
@@ -340,36 +378,29 @@ fn liquid_emblem_rgb(fx: f32, fy: f32) -> (f32, f32, f32) {
     let dir = ((fx - 0.25) * 0.68 + (fy - 0.22) * 0.52) / 0.66;
     let grad = (dir * 0.85 + (flow - 0.5) * 0.62).clamp(0.0, 1.0);
 
-    const STOPS: [(f32, f32, f32); 4] = [
-        (20.0, 108.0, 255.0),  // Cobalt Blue
-        (0.0, 212.0, 255.0),   // Electric Cyan
-        (46.0, 238.0, 168.0),  // Liquid Aqua-Mint
-        (166.0, 255.0, 58.0),  // Vivid Lime
-    ];
-
     let (a, c, raw_t) = if grad < 0.34 {
-        (STOPS[0], STOPS[1], grad / 0.34)
+        (stops[0], stops[1], grad / 0.34)
     } else if grad < 0.68 {
-        (STOPS[1], STOPS[2], (grad - 0.34) / 0.34)
+        (stops[1], stops[2], (grad - 0.34) / 0.34)
     } else {
-        (STOPS[2], STOPS[3], (grad - 0.68) / 0.32)
+        (stops[2], stops[3], (grad - 0.68) / 0.32)
     };
     let lt = raw_t * raw_t * (3.0 - 2.0 * raw_t);
 
-    let mut r = a.0 + (c.0 - a.0) * lt;
-    let mut g = a.1 + (c.1 - a.1) * lt;
-    let mut b = a.2 + (c.2 - a.2) * lt;
+    let mut r = a.0 as f32 + (c.0 as f32 - a.0 as f32) * lt;
+    let mut g = a.1 as f32 + (c.1 as f32 - a.1 as f32) * lt;
+    let mut b = a.2 as f32 + (c.2 as f32 - a.2 as f32) * lt;
 
     let caustic = (1.0 - (flow - 0.52).abs() * 6.5).max(0.0);
-    let sheen = caustic * caustic * 68.0;
-    let rim_top = (1.0 - fy * 1.45).max(0.0) * 28.0;
-    r = (r + sheen * 0.72 + rim_top * 0.30).min(255.0);
-    g = (g + sheen * 0.96 + rim_top * 0.75).min(255.0);
-    b = (b + sheen * 0.86 + rim_top * 0.95).min(255.0);
+    let sheen = caustic * caustic * 58.0;
+    let rim_top = (1.0 - fy * 1.45).max(0.0) * 24.0;
+    r = (r + sheen * 0.78 + rim_top * 0.45).min(255.0);
+    g = (g + sheen * 0.96 + rim_top * 0.78).min(255.0);
+    b = (b + sheen * 0.88 + rim_top * 0.92).min(255.0);
     (r, g, b)
 }
 
-fn render_liquid_emblem_scaled(size: u32, zoom_in: f32) -> Vec<u8> {
+fn render_palette_emblem_scaled(size: u32, zoom_in: f32, stops: [(u8, u8, u8); 4]) -> Vec<u8> {
     let s = size.max(16) as usize;
     let mut out = vec![0u8; s * s * 4];
     let (white_poly, shade_poly) = anox_polygons();
@@ -389,7 +420,7 @@ fn render_liquid_emblem_scaled(size: u32, zoom_in: f32) -> Vec<u8> {
                     let fy = (v - 0.48) * zoom_in + 0.48;
 
                     if point_in_poly(fx, fy, &white_poly) || point_in_poly(fx, fy, &shade_poly) {
-                        let (r, g, b) = liquid_emblem_rgb(fx, fy);
+                        let (r, g, b) = marbled_emblem_rgb(fx, fy, stops);
                         acc_r += r;
                         acc_g += g;
                         acc_b += b;
@@ -413,16 +444,32 @@ fn render_liquid_emblem_scaled(size: u32, zoom_in: f32) -> Vec<u8> {
     out
 }
 
+/// Renders an anti-aliased bare transparent themed marbled Anox emblem (`size`×`size`, 4×4 SSAA).
+pub fn build_anox_themed_emblem_rgba(size: u32, stops: [(u8, u8, u8); 4]) -> Vec<u8> {
+    render_palette_emblem_scaled(size, 1.0, stops)
+}
+
+/// Renders the bare transparent themed Anox emblem padded for OS/launcher icons (`size`×`size`, 4×4 SSAA).
+pub fn build_anox_themed_icon_rgba(size: u32, stops: [(u8, u8, u8); 4]) -> Vec<u8> {
+    render_palette_emblem_scaled(size, 0.72, stops)
+}
+
+/// Renders the bare transparent Anox emblem for Android adaptive-icon foreground (`size`×`size`, 4×4 SSAA)
+/// scaled cleanly inside the 66/108dp safe zone.
+pub fn build_anox_android_foreground_rgba(size: u32, stops: [(u8, u8, u8); 4]) -> Vec<u8> {
+    render_palette_emblem_scaled(size, 1.32, stops)
+}
+
 /// Renders the anti-aliased bare transparent bluish-lime liquid Anox emblem (`size`×`size`, 4×4 SSAA)
 /// in standard emblem bounds matching `build_anox_mark_masks_rgba`.
 pub fn build_anox_liquid_emblem_rgba(size: u32) -> Vec<u8> {
-    render_liquid_emblem_scaled(size, 1.0)
+    build_anox_themed_emblem_rgba(size, FLUX_EMBLEM_STOPS)
 }
 
 /// Renders the bare transparent bluish-lime liquid Anox emblem for Windows `.ico`, tray, and titlebar icons
 /// (`size`×`size`, 4×4 subpixel supersampled, with no background box).
 pub fn build_anox_icon_rgba(size: u32) -> Vec<u8> {
-    render_liquid_emblem_scaled(size, 0.72)
+    build_anox_themed_icon_rgba(size, FLUX_EMBLEM_STOPS)
 }
 
 /// Enables native Windows 11 rounded corners on a borderless HWND (safe no-op on Win10).

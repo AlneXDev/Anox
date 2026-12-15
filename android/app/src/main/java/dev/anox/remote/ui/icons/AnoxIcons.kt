@@ -883,13 +883,25 @@ fun AnoxLogoMark(
         }
 
         if (liquid) {
-            val liquidBrush = androidx.compose.ui.graphics.Brush.linearGradient(
-                colors = listOf(
+            val colors = if (dev.anox.remote.ui.theme.AnoxColor.IsFluidGradient) {
+                listOf(
                     Color(0xFF146CFF),
                     Color(0xFF00D4FF),
                     Color(0xFF2EEEA8),
                     Color(0xFFA6FF3A),
-                ),
+                )
+            } else {
+                val a = dev.anox.remote.ui.theme.AnoxColor.Accent
+                val p = dev.anox.remote.ui.theme.AnoxColor.Partner
+                listOf(
+                    androidx.compose.ui.graphics.lerp(a, dev.anox.remote.ui.theme.AnoxColor.Base, 0.14f),
+                    a,
+                    androidx.compose.ui.graphics.lerp(a, p, 0.55f),
+                    androidx.compose.ui.graphics.lerp(p, Color.White, 0.22f),
+                )
+            }
+            val liquidBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+                colors = colors,
                 start = Offset(x(0.24f), y(0.22f)),
                 end = Offset(x(0.76f), y(0.76f)),
             )

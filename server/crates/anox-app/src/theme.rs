@@ -1265,32 +1265,72 @@ pub fn paint_anox_badge(painter: &egui::Painter, rect: Rect, _corner_radius: u8,
     paint_anox_logo(painter, rect.expand(rect.width() * 0.08), p);
 }
 
-/// Cached 4×4-supersampled masks and marbled bluish-lime liquid emblem texture for `anox-app`.
+/// Cached 4×4-supersampled masks and theme-matched marbled emblem textures for `anox-app`.
 #[derive(Clone)]
 struct AnoxMarkTextures {
-    liquid: egui::TextureHandle,
     arm: egui::TextureHandle,
     wing: egui::TextureHandle,
+    themed: BTreeMap<(u32, u32, bool), egui::TextureHandle>,
 }
 
-fn ensure_mark_textures(ctx: &egui::Context) -> AnoxMarkTextures {
-    let id = egui::Id::unique("anox_mark_ssaa_textures_v2");
-    if let Some(cached) = ctx.data(|d| d.get_temp::<AnoxMarkTextures>(id)) {
-        return cached;
+fn palette_emblem_stops(p: Palette) -> [(u8, u8, u8); 4] {
+    if p.accent == Color32::from_rgb(0x5C, 0xEE, 0xE0) {
+        return anox_platform::FLUX_EMBLEM_STOPS;
     }
+    if p.is_light {
+        return anox_platform::theme_emblem_stops("paper");
+    }
+    if p.accent == Color32::from_rgb(0xE8, 0xED, 0xF5) {
+        return anox_platform::theme_emblem_stops("anox");
+    }
+    let s0 = blend_color(p.accent, p.ground, 0.22);
+    let s1 = p.accent;
+    let s2 = p.partner;
+    let s3 = blend_color(p.partner, Color32::WHITE, 0.38);
+    [
+        (s0.r(), s0.g(), s0.b()),
+        (s1.r(), s1.g(), s1.b()),
+        (s2.r(), s2.g(), s2.b()),
+        (s3.r(), s3.g(), s3.b()),
+    ]
+}
 
+fn ensure_mark_textures(ctx: &egui::Context, p: Palette) -> (egui::TextureHandle, egui::TextureHandle, egui::TextureHandle) {
+    let id = egui::Id::unique("anox_mark_ssaa_textures_v3");
     const MASK_SIZE: usize = 256;
-    let liq_rgba = anox_platform::build_anox_liquid_emblem_rgba(MASK_SIZE as u32);
-    let (arm_rgba, wing_rgba) = anox_platform::build_anox_mark_masks_rgba(MASK_SIZE as u32);
-    let liq_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &liq_rgba);
-    let arm_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &arm_rgba);
-    let wing_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &wing_rgba);
-    let liquid = ctx.load_texture("anox-mark-liquid", liq_img, egui::TextureOptions::LINEAR);
-    let arm = ctx.load_texture("anox-mark-arm", arm_img, egui::TextureOptions::LINEAR);
-    let wing = ctx.load_texture("anox-mark-wing", wing_img, egui::TextureOptions::LINEAR);
-    let bundle = AnoxMarkTextures { liquid, arm, wing };
+    let mut bundle = ctx.data(|d| d.get_temp::<AnoxMarkTextures>(id)).unwrap_or_else(|| {
+        let (arm_rgba, wing_rgba) = anox_platform::build_anox_mark_masks_rgba(MASK_SIZE as u32);
+        let arm_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &arm_rgba);
+        let wing_img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &wing_rgba);
+        let arm = ctx.load_texture("anox-mark-arm", arm_img, egui::TextureOptions::LINEAR);
+        let wing = ctx.load_texture("anox-mark-wing", wing_img, egui::TextureOptions::LINEAR);
+        AnoxMarkTextures {
+            arm,
+            wing,
+            themed: BTreeMap::new(),
+        }
+    });
+    let key = (
+        u32::from_le_bytes(p.accent.to_array()),
+        u32::from_le_bytes(p.partner.to_array()),
+        p.is_light,
+    );
+    let emblem = if let Some(existing) = bundle.themed.get(&key) {
+        existing.clone()
+    } else {
+        let rgba = anox_platform::build_anox_themed_emblem_rgba(MASK_SIZE as u32, palette_emblem_stops(p));
+        let img = egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE, MASK_SIZE], &rgba);
+        let tex = ctx.load_texture(
+            format!("anox-mark-{:02x}{:02x}{:02x}", p.accent.r(), p.accent.g(), p.accent.b()),
+            img,
+            egui::TextureOptions::LINEAR,
+        );
+        bundle.themed.insert(key, tex.clone());
+        ctx.data_mut(|d| d.insert_temp(id, bundle.clone()));
+        tex
+    };
     ctx.data_mut(|d| d.insert_temp(id, bundle.clone()));
-    bundle
+    (emblem, bundle.arm, bundle.wing)
 }
 
 fn push_textured_gradient_quad(
@@ -1328,11 +1368,11 @@ fn push_textured_gradient_quad(
     painter.add(Shape::mesh(mesh));
 }
 
-/// Draws the marbled bluish-lime liquid Anox emblem inside `rect`.
-pub fn paint_anox_logo(painter: &egui::Painter, rect: Rect, _p: Palette) {
-    let tex = ensure_mark_textures(painter.ctx());
+/// Draws the theme-matched marbled Anox emblem inside `rect` with no background box.
+pub fn paint_anox_logo(painter: &egui::Painter, rect: Rect, p: Palette) {
+    let (emblem, _, _) = ensure_mark_textures(painter.ctx(), p);
     painter.image(
-        tex.liquid.id(),
+        emblem.id(),
         rect,
         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
         Color32::WHITE,
@@ -1349,7 +1389,7 @@ pub fn paint_anox_splash_mark(
     alpha_mul: f32,
     p: Palette,
 ) {
-    let tex = ensure_mark_textures(painter.ctx());
+    let (_, arm_tex, wing_tex) = ensure_mark_textures(painter.ctx(), p);
     let mul_alpha = |col: Color32, extra: f32| -> Color32 {
         let a = ((col.a() as f32) * alpha_mul * extra).clamp(0.0, 255.0) as u8;
         Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), a)
@@ -1375,7 +1415,7 @@ pub fn paint_anox_splash_mark(
         let clipped = painter.with_clip_rect(clip);
         push_textured_gradient_quad(
             &clipped,
-            tex.arm.id(),
+            arm_tex.id(),
             r_rect,
             top_c,
             top_c,
@@ -1397,7 +1437,7 @@ pub fn paint_anox_splash_mark(
                     (alpha_mul * 135.0).clamp(0.0, 255.0) as u8,
                 );
                 let x = |u: f32| r_rect.left() + r_rect.width() * u;
-                let mut gleam_mesh = Mesh::with_texture(tex.arm.id());
+                let mut gleam_mesh = Mesh::with_texture(arm_tex.id());
                 for (idx, (u, col)) in [
                     (u0, Color32::TRANSPARENT),
                     (u1, gleam_c),
@@ -1433,12 +1473,21 @@ pub fn paint_anox_splash_mark(
         let w_rect = rect.translate(Vec2::new(-shift, -shift));
         let w0 = mul_alpha(p.text_secondary, wing_t * 0.92);
         let w1 = mul_alpha(p.accent, wing_t * 0.72);
-        push_textured_gradient_quad(painter, tex.wing.id(), w_rect, w0, w1, w0, w0);
+        push_textured_gradient_quad(painter, wing_tex.id(), w_rect, w0, w1, w0, w0);
     }
 }
 
-pub fn build_app_icon_rgba() -> Vec<u8> {
-    anox_platform::build_anox_icon_rgba(32)
+/// Builds a 32×32 bare transparent RGBA window/taskbar icon colored for `theme`.
+pub fn build_theme_icon_data(theme: DesktopTheme) -> egui::IconData {
+    let rgba = anox_platform::build_anox_themed_icon_rgba(
+        32,
+        anox_platform::theme_emblem_stops(theme.id()),
+    );
+    egui::IconData {
+        rgba,
+        width: 32,
+        height: 32,
+    }
 }
 
 #[derive(Clone)]
