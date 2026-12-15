@@ -15,6 +15,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -890,8 +892,8 @@ class AnoxClient {
                     socket = sock
                     address = addr
                     tcp = sock
-                    input = DataInputStream(sock.getInputStream())
-                    output = DataOutputStream(sock.getOutputStream())
+                    input = DataInputStream(BufferedInputStream(sock.getInputStream(), 64 * 1024))
+                    output = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), 16 * 1024))
                 }
 
                 val keys = AnoxCrypto.generateKeyPair()

@@ -6,6 +6,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -13,8 +15,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -22,6 +26,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,13 +69,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import dev.anox.remote.ui.Tactile
 import dev.anox.remote.ui.controls.AnoxPillChip
 import dev.anox.remote.ui.controls.AnoxSwitch
-import dev.anox.remote.ui.controls.SectionLabel
 import dev.anox.remote.ui.icons.AnoxLogoMark
 import dev.anox.remote.ui.icons.BackArrowIcon
 import dev.anox.remote.ui.icons.ClipSurfaceIcon
@@ -79,10 +85,10 @@ import dev.anox.remote.ui.icons.WifiIcon
 import dev.anox.remote.ui.system.AppSettings
 import dev.anox.remote.ui.theme.AnoxColor
 import dev.anox.remote.ui.theme.AnoxMotion
+import dev.anox.remote.ui.theme.AnoxPaletteTokens
 import dev.anox.remote.ui.theme.AnoxRadius
 import dev.anox.remote.ui.theme.AnoxSpace
 import dev.anox.remote.ui.theme.AnoxStyle
-import dev.anox.remote.ui.theme.AnoxThemeOptionCard
 import dev.anox.remote.ui.theme.AnoxThemePreviewCard
 import dev.anox.remote.ui.theme.SurfaceRoleKind
 import dev.anox.remote.ui.theme.SurfaceStyle
@@ -150,13 +156,19 @@ fun WelcomeSetupScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .systemBarsPadding()
-            .padding(horizontal = AnoxSpace.lg, vertical = AnoxSpace.md),
-        verticalArrangement = Arrangement.spacedBy(AnoxSpace.md),
+            .systemBarsPadding(),
+        contentAlignment = Alignment.Center,
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxSize()
+                .padding(horizontal = AnoxSpace.lg, vertical = AnoxSpace.md),
+            verticalArrangement = Arrangement.spacedBy(AnoxSpace.md),
+        ) {
         // Minimal symmetrical header bar
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -290,6 +302,7 @@ fun WelcomeSetupScreen(
                     onClick = { onFinish(false) },
                 )
             }
+        }
         }
     }
 }
@@ -524,114 +537,11 @@ private fun WelcomeAppearanceStep(
         )
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Craft your surface",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 24.sp,
-                    letterSpacing = (-0.4).sp,
-                ),
-                color = AnoxColor.TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(AnoxColor.Accent.copy(alpha = 0.14f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = "${appSettings.themePack.label} · ${appSettings.surfaceStyle.label}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = AnoxColor.Accent,
-                )
-            }
-        }
-        Text(
-            text = "Everything updates live — 32+ extra palettes & accents stay in Settings.",
-            style = MaterialTheme.typography.labelSmall,
-            color = AnoxColor.TextTertiary,
-        )
-    }
+    val liveEnabled = appSettings.liveBackground &&
+        !AnoxStyle.disablesLiveBackground &&
+        !(effectiveDark && appSettings.oledBlack)
 
-    AnoxThemePreviewCard(
-        tokens = activeTokens,
-        packLabel = appSettings.themePack.label,
-        styleLabel = appSettings.surfaceStyle.label,
-        lookLabel = if (appSettings.liveBackground && !AnoxStyle.disablesLiveBackground && !(effectiveDark && appSettings.oledBlack)) {
-            appSettings.liveStyle.label
-        } else {
-            "Off"
-        },
-        dark = effectiveDark,
-        liveBackground = appSettings.liveBackground && !AnoxStyle.disablesLiveBackground && !(effectiveDark && appSettings.oledBlack),
-        liveStyle = appSettings.liveStyle,
-        liveIntensity = appSettings.liveIntensity,
-    )
-
-    // Mode strip (Dark / Light / System / OLED)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .anoxSurface(
-                fill = AnoxColor.Raised,
-                borderColor = AnoxColor.Hairline,
-                radius = AnoxRadius.md,
-                role = SurfaceRoleKind.Content,
-            )
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        ThemeMode.entries.forEach { mode ->
-            val active = mode == appSettings.themeMode && !appSettings.oledBlack
-            WelcomeSegmentPill(
-                label = mode.label,
-                active = active,
-                haptics = haptics,
-                modifier = Modifier.weight(1f),
-            ) {
-                onAppSettingsChange(appSettings.copy(themeMode = mode, oledBlack = false))
-            }
-        }
-        WelcomeSegmentPill(
-            label = "OLED",
-            active = appSettings.oledBlack,
-            haptics = haptics,
-            toggleable = true,
-            modifier = Modifier.weight(0.9f),
-        ) {
-            onAppSettingsChange(
-                appSettings.copy(
-                    oledBlack = !appSettings.oledBlack,
-                    themeMode = if (!appSettings.oledBlack) ThemeMode.Dark else appSettings.themeMode,
-                ),
-            )
-        }
-    }
-
-    // Curated palettes without cluttered micro-tabs
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SectionLabel("PALETTE")
-        Spacer(modifier = Modifier.weight(1f))
-        AnoxPillChip(
-            label = if (showAllPacks) "Curated" else "All ${availablePacks.size}",
-            active = showAllPacks,
-            accentWhenInactive = true,
-            haptics = haptics,
-            onClick = onToggleAllPacks,
-        )
-    }
-
-    val displayedPacks = if (showAllPacks) {
-        availablePacks
-    } else {
+    val curatedPacks = remember(appSettings.themePack) {
         (listOf(
             ThemePack.Graphite,
             ThemePack.Anox,
@@ -641,104 +551,456 @@ private fun WelcomeAppearanceStep(
             ThemePack.Paper,
         ) + appSettings.themePack).distinct().take(6)
     }
-    displayedPacks.chunked(3).forEach { row ->
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
-        ) {
-            row.forEach { pack ->
-                val selected = pack == appSettings.themePack
-                val previewTokens = remember(
-                    pack,
-                    appSettings.themeAccent,
-                    effectiveDark,
-                    appSettings.oledBlack,
-                    appSettings.surfaceStyle,
-                ) {
-                    ThemeCatalog.resolve(
-                        pack = pack,
-                        accent = if (selected) appSettings.themeAccent else ThemeAccent.Match,
-                        dark = effectiveDark,
-                        oledBlack = appSettings.oledBlack,
-                        style = appSettings.surfaceStyle,
-                        context = context,
-                    )
-                }
-                AnoxThemeOptionCard(
-                    label = pack.label,
-                    tokens = previewTokens,
-                    selected = selected,
-                    haptics = haptics,
-                    previewHeightDp = 64,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onAppSettingsChange(appSettings.copy(themePack = pack)) },
-                )
-            }
-            repeat(3 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
-        }
-    }
 
-    // Material & live shader quick row
-    SectionLabel("FINISH")
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .anoxSurface(
-                fill = AnoxColor.Raised,
-                borderColor = AnoxColor.Hairline,
-                radius = AnoxRadius.md,
-                role = SurfaceRoleKind.Content,
-            )
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        listOf(
+    val styleOptions = remember(appSettings.surfaceStyle) {
+        (listOf(
             SurfaceStyle.Glass,
             SurfaceStyle.Solid,
             SurfaceStyle.Soft,
             SurfaceStyle.Paper,
-        ).forEach { style ->
-            WelcomeSegmentPill(
-                label = style.label,
-                active = style == appSettings.surfaceStyle,
-                haptics = haptics,
-                modifier = Modifier.weight(1f),
-            ) {
-                onAppSettingsChange(appSettings.copy(surfaceStyle = style))
-            }
-        }
+        ) + appSettings.surfaceStyle).distinct()
     }
 
-    Row(
+    val materialNote = when (appSettings.surfaceStyle) {
+        SurfaceStyle.Glass -> "Frosted depth"
+        SurfaceStyle.Solid -> "Crisp matte"
+        SurfaceStyle.Soft -> "Velvet lift"
+        SurfaceStyle.Paper -> "Editorial ink"
+        SurfaceStyle.Brutal -> "High contrast"
+        SurfaceStyle.Signal -> "Laser edge"
+    }
+
+    val toneNote = when {
+        appSettings.oledBlack -> "Pure OLED"
+        appSettings.themeMode == ThemeMode.Dark -> "Midnight"
+        appSettings.themeMode == ThemeMode.Light -> "Daylight"
+        else -> "Follows system"
+    }
+
+    // Editorial header matching Step 0 & Step 2
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "SURFACE STUDIO",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                letterSpacing = 2.6.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = AnoxColor.Accent,
+        )
+        Text(
+            text = "Craft your surface",
+            style = MaterialTheme.typography.displaySmall.copy(
+                fontSize = 28.sp,
+                letterSpacing = (-0.6).sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = AnoxColor.TextPrimary,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "Tone, material finish, and color update in real time.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = AnoxColor.TextSecondary,
+            textAlign = TextAlign.Center,
+        )
+    }
+
+    // Live spatial Anox interface preview card
+    AnoxThemePreviewCard(
+        tokens = activeTokens,
+        packLabel = appSettings.themePack.label,
+        styleLabel = appSettings.surfaceStyle.label,
+        lookLabel = if (liveEnabled) appSettings.liveStyle.label else "Off",
+        dark = effectiveDark,
+        liveBackground = liveEnabled,
+        liveStyle = appSettings.liveStyle,
+        liveIntensity = appSettings.liveIntensity,
+    )
+
+    // Unified architectural control deck (matches Step 0 container language)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .anoxSurface(
                 fill = AnoxColor.Raised,
                 borderColor = AnoxColor.Hairline,
-                radius = 18.dp,
+                radius = 22.dp,
                 role = SurfaceRoleKind.Content,
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Ambient motion canvas",
-                style = MaterialTheme.typography.labelMedium,
-                color = AnoxColor.TextPrimary,
-            )
-            Text(
-                text = "Subtle live shader glow behind frosted panels",
-                style = MaterialTheme.typography.labelSmall,
-                color = AnoxColor.TextTertiary,
+        // 1. Tone (Dark / Light / System / OLED)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "TONE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        letterSpacing = 1.6.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = AnoxColor.TextTertiary,
+                )
+                Text(
+                    text = toneNote,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = AnoxColor.TextSecondary,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AnoxColor.Overlay.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    .border(0.5.dp, AnoxColor.Hairline, RoundedCornerShape(14.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                ThemeMode.entries.forEach { mode ->
+                    val active = mode == appSettings.themeMode && !appSettings.oledBlack
+                    WelcomeSegmentPill(
+                        label = mode.label,
+                        active = active,
+                        haptics = haptics,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        onAppSettingsChange(appSettings.copy(themeMode = mode, oledBlack = false))
+                    }
+                }
+                WelcomeSegmentPill(
+                    label = "OLED",
+                    active = appSettings.oledBlack,
+                    haptics = haptics,
+                    toggleable = true,
+                    modifier = Modifier.weight(0.9f),
+                ) {
+                    onAppSettingsChange(
+                        appSettings.copy(
+                            oledBlack = !appSettings.oledBlack,
+                            themeMode = if (!appSettings.oledBlack) ThemeMode.Dark else appSettings.themeMode,
+                        ),
+                    )
+                }
+            }
+        }
+
+        StudioDeckDivider()
+
+        // 2. Signature Palette (horizontally sculpted swatches + smooth expand-all drawer)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "PALETTE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        letterSpacing = 1.6.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = AnoxColor.TextTertiary,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(AnoxColor.Accent.copy(alpha = 0.13f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = appSettings.themePack.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = AnoxColor.Accent,
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    text = if (showAllPacks) "Show curated" else "Explore ${availablePacks.size}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = AnoxColor.Accent,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            haptics.key()
+                            onToggleAllPacks()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+
+            if (!showAllPacks) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    curatedPacks.forEach { pack ->
+                        val selected = pack == appSettings.themePack
+                        val previewTokens = remember(
+                            pack,
+                            appSettings.themeAccent,
+                            effectiveDark,
+                            appSettings.oledBlack,
+                            appSettings.surfaceStyle,
+                        ) {
+                            ThemeCatalog.resolve(
+                                pack = pack,
+                                accent = if (selected) appSettings.themeAccent else ThemeAccent.Match,
+                                dark = effectiveDark,
+                                oledBlack = appSettings.oledBlack,
+                                style = appSettings.surfaceStyle,
+                                context = context,
+                            )
+                        }
+                        SurfaceSwatchPuck(
+                            label = pack.label,
+                            tokens = previewTokens,
+                            selected = selected,
+                            haptics = haptics,
+                            modifier = Modifier.width(74.dp),
+                            onClick = { onAppSettingsChange(appSettings.copy(themePack = pack)) },
+                        )
+                    }
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = showAllPacks,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(160)),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        availablePacks.chunked(4).forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                row.forEach { pack ->
+                                    val selected = pack == appSettings.themePack
+                                    val previewTokens = remember(
+                                        pack,
+                                        appSettings.themeAccent,
+                                        effectiveDark,
+                                        appSettings.oledBlack,
+                                        appSettings.surfaceStyle,
+                                    ) {
+                                        ThemeCatalog.resolve(
+                                            pack = pack,
+                                            accent = if (selected) appSettings.themeAccent else ThemeAccent.Match,
+                                            dark = effectiveDark,
+                                            oledBlack = appSettings.oledBlack,
+                                            style = appSettings.surfaceStyle,
+                                            context = context,
+                                        )
+                                    }
+                                    SurfaceSwatchPuck(
+                                        label = pack.label,
+                                        tokens = previewTokens,
+                                        selected = selected,
+                                        haptics = haptics,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            onAppSettingsChange(appSettings.copy(themePack = pack))
+                                        },
+                                    )
+                                }
+                                repeat(4 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        StudioDeckDivider()
+
+        // 3. Material Finish
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "MATERIAL",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        letterSpacing = 1.6.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = AnoxColor.TextTertiary,
+                )
+                Text(
+                    text = materialNote,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = AnoxColor.TextSecondary,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AnoxColor.Overlay.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    .border(0.5.dp, AnoxColor.Hairline, RoundedCornerShape(14.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                styleOptions.forEach { style ->
+                    WelcomeSegmentPill(
+                        label = style.label,
+                        active = style == appSettings.surfaceStyle,
+                        haptics = haptics,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        onAppSettingsChange(appSettings.copy(surfaceStyle = style))
+                    }
+                }
+            }
+        }
+
+        StudioDeckDivider()
+
+        // 4. Ambient motion shader row inside the unified deck
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Ambient motion canvas",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AnoxColor.TextPrimary,
+                )
+                Text(
+                    text = "Subtle live shader aura behind frosted glass",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AnoxColor.TextTertiary,
+                )
+            }
+            AnoxSwitch(
+                checked = appSettings.liveBackground,
+                onCheckedChange = { enabled ->
+                    onAppSettingsChange(appSettings.copy(liveBackground = enabled))
+                },
+                haptics = haptics,
             )
         }
-        AnoxSwitch(
-            checked = appSettings.liveBackground,
-            onCheckedChange = { enabled ->
-                onAppSettingsChange(appSettings.copy(liveBackground = enabled))
-            },
-            haptics = haptics,
+    }
+}
+
+@Composable
+private fun StudioDeckDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(0.5.dp)
+            .background(AnoxColor.Hairline),
+    )
+}
+
+@Composable
+private fun SurfaceSwatchPuck(
+    label: String,
+    tokens: AnoxPaletteTokens,
+    selected: Boolean,
+    haptics: Tactile,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(15.dp)
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) {
+            AnoxColor.Accent.copy(alpha = 0.14f)
+        } else {
+            AnoxColor.Overlay.copy(alpha = 0.42f)
+        },
+        animationSpec = tween(AnoxMotion.StateChangeMs.coerceAtLeast(100)),
+        label = "swatch-bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) AnoxColor.Accent else AnoxColor.Hairline,
+        animationSpec = tween(AnoxMotion.StateChangeMs.coerceAtLeast(100)),
+        label = "swatch-border",
+    )
+
+    Column(
+        modifier = modifier
+            .clip(cardShape)
+            .background(bgColor, cardShape)
+            .border(if (selected) 1.4.dp else 0.75.dp, borderColor, cardShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                haptics.key()
+                onClick()
+            }
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        // Dual-tone color gem: base ground, surface card slice, primary accent & partner orb
+        Canvas(modifier = Modifier.size(30.dp)) {
+            val r = size.minDimension / 2f
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(color = tokens.base, radius = r, center = c)
+            drawArc(
+                color = tokens.raised,
+                startAngle = -45f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = Offset.Zero,
+                size = size,
+            )
+            drawCircle(
+                color = tokens.accent,
+                radius = r * 0.44f,
+                center = Offset(c.x - r * 0.14f, c.y + r * 0.12f),
+            )
+            drawCircle(
+                color = tokens.partner,
+                radius = r * 0.21f,
+                center = Offset(c.x + r * 0.34f, c.y - r * 0.24f),
+            )
+            drawCircle(
+                color = tokens.hairline.copy(alpha = 0.9f),
+                radius = r - 0.5.dp.toPx(),
+                center = c,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) AnoxColor.Accent else AnoxColor.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -984,17 +1246,29 @@ private fun WelcomeSegmentPill(
     onClick: () -> Unit,
 ) {
     val invert = active && AnoxStyle.isPaper
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            invert -> AnoxColor.TextPrimary
+            active -> AnoxColor.Accent.copy(alpha = 0.22f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(AnoxMotion.StateChangeMs.coerceAtLeast(100)),
+        label = "welcome-seg-bg",
+    )
+    val textColor by animateColorAsState(
+        targetValue = when {
+            invert -> AnoxColor.Base
+            active -> AnoxColor.Accent
+            else -> AnoxColor.TextSecondary
+        },
+        animationSpec = tween(AnoxMotion.StateChangeMs.coerceAtLeast(100)),
+        label = "welcome-seg-fg",
+    )
     Box(
         modifier = modifier
-            .height(32.dp)
-            .background(
-                color = when {
-                    invert -> AnoxColor.TextPrimary
-                    active -> AnoxColor.Accent.copy(alpha = 0.20f)
-                    else -> Color.Transparent
-                },
-                shape = RoundedCornerShape(AnoxRadius.sm),
-            )
+            .height(34.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(color = bgColor, shape = RoundedCornerShape(11.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1012,11 +1286,7 @@ private fun WelcomeSegmentPill(
                 fontSize = 10.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             ),
-            color = when {
-                invert -> AnoxColor.Base
-                active -> AnoxColor.Accent
-                else -> AnoxColor.TextSecondary
-            },
+            color = textColor,
             maxLines = 1,
         )
     }

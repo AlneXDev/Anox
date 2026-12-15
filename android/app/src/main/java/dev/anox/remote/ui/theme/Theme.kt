@@ -85,21 +85,21 @@ private fun buildTypography(textSize: AppTextSize, style: SurfaceStyle): Typogra
             fontWeight = titleWeight,
             fontSize = (28f * scale).sp,
             lineHeight = (34f * scale).sp,
-            letterSpacing = (-0.5).sp,
+            letterSpacing = 0.sp,
         ),
         titleLarge = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = titleWeight,
             fontSize = (22f * scale).sp,
             lineHeight = (28f * scale).sp,
-            letterSpacing = (-0.3).sp,
+            letterSpacing = 0.sp,
         ),
         titleMedium = TextStyle(
             fontFamily = FontFamily.SansSerif,
             fontWeight = titleWeight,
             fontSize = (17f * scale).sp,
             lineHeight = (22f * scale).sp,
-            letterSpacing = (-0.1).sp,
+            letterSpacing = 0.sp,
         ),
         /** Primary list/row title (`TypeRole.RowTitle`: clear visual lead over descriptions & labels). */
         bodyLarge = TextStyle(
@@ -128,7 +128,7 @@ private fun buildTypography(textSize: AppTextSize, style: SurfaceStyle): Typogra
             fontWeight = firmWeight,
             fontSize = (12.5f * chromeScale).sp,
             lineHeight = (16f * chromeScale).sp,
-            letterSpacing = if (labelFamily == FontFamily.Monospace) 0.7.sp else 0.15.sp,
+            letterSpacing = 0.sp,
         ),
         /** Secondary chips, dock items, tabular counters (minimum 11.5 sp for legibility). */
         labelSmall = TextStyle(
@@ -136,7 +136,7 @@ private fun buildTypography(textSize: AppTextSize, style: SurfaceStyle): Typogra
             fontWeight = firmWeight,
             fontSize = (11.5f * chromeScale).sp,
             lineHeight = (14f * chromeScale).sp,
-            letterSpacing = if (labelFamily == FontFamily.Monospace) 0.5.sp else 0.1.sp,
+            letterSpacing = 0.sp,
         ),
     )
 }

@@ -67,6 +67,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.anox.remote.net.AnoxClient
 import dev.anox.remote.ui.Tactile
+import dev.anox.remote.ui.controls.ToolbarAction
+import dev.anox.remote.ui.controls.ToolbarModes
 import dev.anox.remote.ui.icons.DockMenuIcon
 import dev.anox.remote.ui.icons.RotateScreenIcon
 import dev.anox.remote.ui.theme.AnoxColor
@@ -371,55 +373,16 @@ private fun GamepadHeaderBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Segmented Profile Pill
-        Row(
-            modifier = Modifier
-                .anoxSurface(
-                    fill = AnoxColor.Raised,
-                    borderColor = AnoxColor.Hairline,
-                    radius = 999.dp,
-                    role = SurfaceRoleKind.Control,
-                )
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        ToolbarModes(
+            modes = ControllerMode.entries,
+            selected = mode,
+            label = { it.label },
+            modifier = Modifier.weight(1f, fill = false),
         ) {
-            ProvideAnoxNested(true) {
-                ControllerMode.entries.forEach { m ->
-                    val selected = mode == m
-                    Box(
-                        modifier = Modifier
-                            .height(26.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) AnoxColor.Accent.copy(alpha = 0.22f) else Color.Transparent)
-                            .border(
-                                width = 0.75.dp,
-                                color = if (selected) AnoxColor.Accent.copy(alpha = 0.65f) else Color.Transparent,
-                                shape = CircleShape,
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                if (!selected) {
-                                    haptics.key()
-                                    onSelectMode(m)
-                                }
-                            }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = m.label,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (selected) AnoxColor.Accent else AnoxColor.TextSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            haptics.key()
+            onSelectMode(it)
         }
-
+        Spacer(Modifier.width(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -442,7 +405,7 @@ private fun GamepadHeaderBar(
                     )
                 }
             }
-            PadIconChip(
+            ToolbarAction(
                 label = "Gyro",
                 active = gyroAim,
                 onClick = {
@@ -450,20 +413,22 @@ private fun GamepadHeaderBar(
                     onToggleGyro()
                 },
             )
-            PadIconChip(
+            ToolbarAction(
                 label = "",
                 active = isLandscape,
-                leadingIcon = { tint -> RotateScreenIcon(tint = tint, size = 14.dp) },
+                description = "Rotate screen",
+                leadingIcon = { tint -> RotateScreenIcon(tint = tint, size = 16.dp) },
                 onClick = {
                     haptics.key()
                     onToggleRotate()
                 },
             )
             if (onOpenTabs != null) {
-                PadIconChip(
+                ToolbarAction(
                     label = "",
                     active = false,
-                    leadingIcon = { tint -> DockMenuIcon(tint = tint, size = 14.dp) },
+                    description = "Open navigation",
+                    leadingIcon = { tint -> DockMenuIcon(tint = tint, size = 16.dp) },
                     onClick = {
                         haptics.key()
                         onOpenTabs()
@@ -1181,7 +1146,7 @@ private fun WasdKeyboardPadLayout(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AnalogThumbstick("LOOK", 122.dp, haptics, onCamStick)
-                        PadIconChip("Aim Pad", false) {
+                        ToolbarAction("Aim Pad", false) {
                             haptics.key()
                             onToggleAimMode()
                         }
@@ -1470,45 +1435,6 @@ private fun MenuActionCluster(
         }
         MicroActionPill("MENU", (buttonsMask and BTN_START) != 0, haptics) {
             onSetBit(BTN_START, it)
-        }
-    }
-}
-
-@Composable
-private fun PadIconChip(
-    label: String,
-    active: Boolean,
-    leadingIcon: (@Composable (Color) -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val tint = if (active) AnoxColor.Accent else AnoxColor.TextSecondary
-    Row(
-        modifier = Modifier
-            .height(28.dp)
-            .anoxSurface(
-                fill = if (active) AnoxColor.Accent.copy(alpha = 0.18f) else AnoxColor.Raised,
-                borderColor = if (active) AnoxColor.Accent.copy(alpha = 0.7f) else AnoxColor.Hairline,
-                radius = 999.dp,
-                selected = active,
-                role = SurfaceRoleKind.Control,
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = if (label.isEmpty()) 9.dp else 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (leadingIcon != null) leadingIcon(tint)
-        if (label.isNotEmpty()) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = tint,
-                maxLines = 1,
-            )
         }
     }
 }

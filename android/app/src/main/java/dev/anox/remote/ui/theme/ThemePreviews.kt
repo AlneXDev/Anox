@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -132,9 +133,9 @@ fun AnoxAppearancePreview(
 }
 
 /**
- * Live theme preview card rendered strictly in [tokens] (including [AnoxPaletteTokens.base] ground,
- * nested [AnoxPaletteTokens.raised] card, syntax roles, attention indicator, checked segment pill,
- * and Primary + Secondary buttons). Used in Welcome Setup.
+ * Live theme preview stage rendered strictly in [tokens], modeling Anox's real top telemetry pill,
+ * optical trackpad surface with dual accent/partner mixer bars, LiveBackground shader canvas,
+ * and floating bottom navigation dock. Used in Welcome Setup.
  */
 @Composable
 fun AnoxThemePreviewCard(
@@ -148,7 +149,15 @@ fun AnoxThemePreviewCard(
     liveIntensity: LiveIntensity,
     modifier: Modifier = Modifier,
 ) {
-    val frameShape = RoundedCornerShape(AnoxRadius.lg)
+    val frameShape = RoundedCornerShape(24.dp)
+    val panelAlpha = if (AnoxStyle.isGlass && liveBackground) {
+        if (dark) 0.58f else 0.74f
+    } else {
+        1f
+    }
+    val panelBg = tokens.raised.copy(alpha = panelAlpha)
+    val softAccentBg = tokens.accent.copy(alpha = if (dark) 0.16f else 0.12f)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -167,190 +176,210 @@ fun AnoxThemePreviewCard(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(tokens.base),
+                    .background(tokens.base)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                tokens.accent.copy(alpha = if (dark) 0.13f else 0.08f),
+                                Color.Transparent,
+                            ),
+                            radius = 640f,
+                        ),
+                    ),
             )
         }
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(AnoxSpace.md),
-            verticalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Inner panel (`SurfaceLevel.Surface1` / `KitThemePreview` panel)
-            val panelBg = if (AnoxStyle.isGlass && liveBackground) {
-                tokens.raised.copy(alpha = if (dark) 0.56f else 0.72f)
-            } else {
-                tokens.raised
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(panelBg, RoundedCornerShape(AnoxRadius.md))
-                    .border(0.75.dp, tokens.hairline, RoundedCornerShape(AnoxRadius.md))
-                    .padding(AnoxSpace.md),
-                verticalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
+            // Top HUD telemetry pill + material tag
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Header row: glyph + title + working status mark
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .background(panelBg, CircleShape)
+                        .border(0.75.dp, tokens.hairline, CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .background(tokens.accent.copy(alpha = 0.14f), RoundedCornerShape(9.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TouchpadSurfaceIcon(tint = tokens.accent, size = 16.dp)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Precision session · $packLabel",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                            color = tokens.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(tokens.accent, CircleShape),
-                            )
-                            Text(
-                                text = "Working · $styleLabel · $lookLabel",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(tokens.partner, CircleShape),
+                            .size(6.dp)
+                            .background(tokens.success, CircleShape),
+                    )
+                    Text(
+                        text = "Windows PC",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = tokens.textPrimary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "· 120 Hz",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = tokens.textSecondary,
+                        maxLines = 1,
                     )
                 }
 
-                // Code block (`colors.surface2`, syntax tokens from `RoleDerivation`)
-                val codeBg = if (AnoxStyle.isGlass && liveBackground) {
-                    tokens.overlay.copy(alpha = if (dark) 0.65f else 0.80f)
-                } else {
-                    tokens.overlay
-                }
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(codeBg, RoundedCornerShape(AnoxRadius.sm))
-                        .border(0.5.dp, tokens.hairline, RoundedCornerShape(AnoxRadius.sm))
-                        .padding(horizontal = AnoxSpace.sm, vertical = 7.dp),
+                        .background(softAccentBg, CircleShape)
+                        .border(0.75.dp, tokens.accent.copy(alpha = 0.28f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = tokens.codeKeyword, fontWeight = FontWeight.Medium)) {
-                                append("theme ")
-                            }
-                            withStyle(SpanStyle(color = tokens.textPrimary)) {
-                                append("= ")
-                            }
-                            withStyle(SpanStyle(color = tokens.codeString)) {
-                                append("\"${packLabel}\"")
-                            }
-                            withStyle(SpanStyle(color = tokens.textSecondary)) {
-                                append(" // ")
-                            }
-                            withStyle(SpanStyle(color = tokens.codeType)) {
-                                append("120Hz")
-                            }
-                        },
+                        text = "$packLabel · $styleLabel",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
                         ),
+                        color = tokens.accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
 
-                // Status & Selected Segment row (`attention` + checked `surface3` pill)
+            // Miniature interactive optical trackpad + level bars
+            val padShape = RoundedCornerShape(16.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .background(panelBg, padShape)
+                    .border(0.75.dp, tokens.hairline, padShape)
+                    .clip(padShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val cols = 9
+                    val rows = 3
+                    for (c in 0 until cols) {
+                        for (r in 0 until rows) {
+                            drawCircle(
+                                color = tokens.hairline.copy(alpha = 0.65f),
+                                radius = 1.dp.toPx(),
+                                center = Offset(
+                                    x = w * ((c + 0.5f) / cols),
+                                    y = h * ((r + 0.45f) / rows),
+                                ),
+                            )
+                        }
+                    }
+
+                    val cursor = Offset(w * 0.62f, h * 0.42f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(tokens.accent.copy(alpha = 0.34f), Color.Transparent),
+                            center = cursor,
+                            radius = 28.dp.toPx(),
+                        ),
+                        radius = 28.dp.toPx(),
+                        center = cursor,
+                    )
+                    drawCircle(
+                        color = tokens.accent.copy(alpha = 0.45f),
+                        radius = 11.dp.toPx(),
+                        center = cursor,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = tokens.textPrimary,
+                        radius = 3.5.dp.toPx(),
+                        center = cursor,
+                    )
+                }
+
+                // Bottom-left icon + miniature mixer level preview
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.align(Alignment.BottomStart),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
+                    TouchpadSurfaceIcon(tint = tokens.accent, size = 14.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
-                                .background(tokens.attention, CircleShape),
-                        )
-                        Text(
-                            text = "Ready for Windows host",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = tokens.attention,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .background(tokens.base.copy(alpha = 0.6f), CircleShape)
-                            .border(0.5.dp, tokens.hairline, CircleShape)
-                            .padding(horizontal = 9.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        MiniCheckGlyph(tint = tokens.accent, sizeDp = 11f)
-                        Text(
-                            text = "Synced",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = tokens.textPrimary,
-                            maxLines = 1,
-                        )
+                                .width(56.dp)
+                                .height(3.5.dp)
+                                .clip(CircleShape)
+                                .background(tokens.overlay),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.72f)
+                                    .height(3.5.dp)
+                                    .background(tokens.accent, CircleShape),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(42.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(tokens.overlay),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.55f)
+                                    .height(3.dp)
+                                    .background(tokens.partner, CircleShape),
+                            )
+                        }
                     }
                 }
 
-                // Primary + Secondary button pair (`KitThemePreview` footer)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
-                ) {
+                // Bottom-right shader mode readout
+                Text(
+                    text = "Shader · $lookLabel",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = tokens.textSecondary,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                    maxLines = 1,
+                )
+            }
+
+            // Miniature floating Anox navigation dock
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(panelBg, CircleShape)
+                    .border(0.75.dp, tokens.hairline, CircleShape)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("Pad", "Keys", "Game", "Screen").forEachIndexed { idx, tab ->
+                    val selected = idx == 0
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(34.dp)
-                            .background(tokens.accent, RoundedCornerShape(AnoxRadius.sm)),
+                            .height(26.dp)
+                            .background(
+                                color = if (selected) tokens.accent else Color.Transparent,
+                                shape = CircleShape,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Primary",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tokens.onAccent,
-                            maxLines = 1,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .background(tokens.base.copy(alpha = 0.55f), RoundedCornerShape(AnoxRadius.sm))
-                            .border(0.75.dp, tokens.hairline, RoundedCornerShape(AnoxRadius.sm)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Secondary",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tokens.textPrimary,
+                            text = tab,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = if (selected) tokens.onAccent else tokens.textSecondary,
                             maxLines = 1,
                         )
                     }

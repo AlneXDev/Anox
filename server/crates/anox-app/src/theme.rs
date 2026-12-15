@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use eframe::egui::{
     self, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Layout,
@@ -85,7 +85,7 @@ impl DesktopTheme {
                 danger: Color32::from_rgb(0xF8, 0x71, 0x71),
                 text_primary: Color32::from_rgb(0xF5, 0xF6, 0xF8),
                 text_secondary: Color32::from_rgb(0x98, 0x9F, 0xAB),
-                text_tertiary: Color32::from_rgb(0x5E, 0x65, 0x72),
+                text_tertiary: Color32::from_rgb(0x86, 0x90, 0x9F),
             },
             Self::Paper => Palette {
                 is_light: true,
@@ -100,11 +100,11 @@ impl DesktopTheme {
                 accent: Color32::from_rgb(0x11, 0x14, 0x18),
                 on_accent: Color32::from_rgb(0xF8, 0xF9, 0xFA),
                 partner: Color32::from_rgb(0x6C, 0x74, 0x82),
-                success: Color32::from_rgb(0x12, 0x9A, 0x67),
+                success: Color32::from_rgb(0x08, 0x76, 0x50),
                 danger: Color32::from_rgb(0xD9, 0x3D, 0x4C),
                 text_primary: Color32::from_rgb(0x11, 0x14, 0x18),
                 text_secondary: Color32::from_rgb(0x58, 0x60, 0x6D),
-                text_tertiary: Color32::from_rgb(0x88, 0x90, 0x9D),
+                text_tertiary: Color32::from_rgb(0x62, 0x6B, 0x79),
             },
             Self::Forest => Palette {
                 is_light: false,
@@ -123,7 +123,7 @@ impl DesktopTheme {
                 danger: Color32::from_rgb(0xF8, 0x71, 0x71),
                 text_primary: Color32::from_rgb(0xF2, 0xF6, 0xF4),
                 text_secondary: Color32::from_rgb(0x98, 0xAC, 0xA2),
-                text_tertiary: Color32::from_rgb(0x5E, 0x72, 0x68),
+                text_tertiary: Color32::from_rgb(0x82, 0x99, 0x8E),
             },
             Self::Ocean => Palette {
                 is_light: false,
@@ -142,7 +142,7 @@ impl DesktopTheme {
                 danger: Color32::from_rgb(0xF8, 0x71, 0x71),
                 text_primary: Color32::from_rgb(0xF0, 0xF5, 0xFA),
                 text_secondary: Color32::from_rgb(0x94, 0xA8, 0xBE),
-                text_tertiary: Color32::from_rgb(0x5E, 0x72, 0x89),
+                text_tertiary: Color32::from_rgb(0x80, 0x96, 0xAE),
             },
         }
     }
@@ -310,159 +310,22 @@ pub fn apply_dark_theme(ctx: &egui::Context, p: Palette) {
     });
 }
 
-fn unit_circle_24() -> &'static [(f32, f32); 24] {
-    static CIRCLE: OnceLock<[(f32, f32); 24]> = OnceLock::new();
-    CIRCLE.get_or_init(|| {
-        std::array::from_fn(|i| {
-            let angle = (i as f32) * std::f32::consts::TAU / 24.0;
-            (angle.cos(), angle.sin())
-        })
-    })
-}
-
-fn paint_radial_glow(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    color: Color32,
-    peak_alpha: u8,
-) {
-    if peak_alpha == 0 {
-        return;
-    }
-    const SEGS: usize = 24;
-    const RINGS: [(f32, f32); 2] = [(0.42, 0.36), (1.0, 0.0)];
-    let unit = unit_circle_24();
-
-    let mut mesh = Mesh::default();
-    mesh.colored_vertex(center, with_alpha(color, peak_alpha));
-
-    for (r_frac, a_frac) in RINGS {
-        let r = radius * r_frac;
-        let col = with_alpha(color, ((peak_alpha as f32) * a_frac) as u8);
-        for &(cx, cy) in unit {
-            mesh.colored_vertex(center + Vec2::new(cx * r, cy * r), col);
-        }
-    }
-
-    for i in 0..SEGS {
-        let next = (i + 1) % SEGS;
-        mesh.add_triangle(0, 1 + i as u32, 1 + next as u32);
-    }
-    let base_a = 1;
-    let base_b = 1 + SEGS;
-    for i in 0..SEGS {
-        let next = (i + 1) % SEGS;
-        let a0 = (base_a + i) as u32;
-        let a1 = (base_a + next) as u32;
-        let b0 = (base_b + i) as u32;
-        let b1 = (base_b + next) as u32;
-        mesh.add_triangle(a0, b0, b1);
-        mesh.add_triangle(a0, b1, a1);
-    }
-
-    painter.add(Shape::mesh(mesh));
-}
-
-pub fn paint_soft_glow(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    color: Color32,
-    peak_alpha: u8,
-) {
-    paint_radial_glow(painter, center, radius, color, peak_alpha);
-}
-
-pub fn paint_aurora_backdrop(painter: &egui::Painter, rect: Rect, p: Palette) {
-    let top_center = Pos2::new(rect.left() + rect.width() * 0.24, rect.top() + rect.height() * 0.04);
-    let mid_center = Pos2::new(rect.left() + rect.width() * 0.62, rect.top() + rect.height() * 0.28);
-    let bot_center = Pos2::new(rect.right() - rect.width() * 0.12, rect.bottom() - rect.height() * 0.10);
-    let r_top = rect.width().max(rect.height()) * 0.54;
-    let r_mid = rect.width().max(rect.height()) * 0.44;
-    let r_bot = rect.width().max(rect.height()) * 0.46;
-
-    let (a1, a2, a3) = if p.is_light { (14, 8, 10) } else { (24, 10, 16) };
-    paint_radial_glow(painter, top_center, r_top, p.accent, a1);
-    paint_radial_glow(painter, mid_center, r_mid, p.partner, a2);
-    paint_radial_glow(painter, bot_center, r_bot, p.partner, a3);
-}
-
-/// Sleek elevated surface with 3-ring diffused shadow, crisp rim, and delicate top specular shine.
 pub fn draw_glass_panel(
     ui: &mut egui::Ui,
-    radius: u8,
     chrome: bool,
     p: Palette,
     custom_margin: Option<Margin>,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    let bg_idx = ui.painter().add(Shape::Noop);
-    let resp = Frame::NONE
+    Frame::NONE
+        .fill(if chrome { p.glass_chrome } else { p.glass_fill })
+        .stroke(Stroke::new(1.0, p.rim_subtle))
+        .corner_radius(CornerRadius::same(8))
         .inner_margin(custom_margin.unwrap_or_else(|| Margin::same(20)))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             content(ui);
         });
-    let rect = resp.response.rect;
-    let rounding = CornerRadius::same(radius);
-    let fill = if chrome { p.glass_chrome } else { p.glass_fill };
-
-    let mut shapes = Vec::with_capacity(7);
-    let (sh_far, sh_mid, sh_near) = if p.is_light {
-        if chrome { (8, 12, 16) } else { (5, 8, 11) }
-    } else if chrome {
-        (16, 28, 42)
-    } else {
-        (10, 18, 28)
-    };
-    shapes.push(Shape::rect_filled(
-        rect.expand(8.0).translate(Vec2::new(0.0, 9.0)),
-        CornerRadius::same(radius.saturating_add(8)),
-        Color32::from_rgba_unmultiplied(0, 0, 0, sh_far),
-    ));
-    shapes.push(Shape::rect_filled(
-        rect.expand(4.0).translate(Vec2::new(0.0, 4.5)),
-        CornerRadius::same(radius.saturating_add(4)),
-        Color32::from_rgba_unmultiplied(0, 0, 0, sh_mid),
-    ));
-    shapes.push(Shape::rect_filled(
-        rect.expand(1.5).translate(Vec2::new(0.0, 1.5)),
-        CornerRadius::same(radius.saturating_add(2)),
-        Color32::from_rgba_unmultiplied(0, 0, 0, sh_near),
-    ));
-    shapes.push(Shape::rect_filled(rect, rounding, fill));
-    shapes.push(Shape::rect_stroke(
-        rect,
-        rounding,
-        Stroke::new(1.0, p.rim_subtle),
-        StrokeKind::Inside,
-    ));
-
-    let margin = (radius as f32) + 8.0;
-    if rect.width() > margin * 2.5 {
-        let gx0 = rect.left() + margin;
-        let gx1 = rect.right() - margin;
-        let gy = rect.top() + 1.25;
-        let gx_peak = gx0 + (gx1 - gx0) * 0.25;
-        let (glint_peak, glint_tail) = if p.is_light {
-            (200, 85)
-        } else if chrome {
-            (58, 20)
-        } else {
-            (42, 14)
-        };
-        shapes.push(Shape::line_segment(
-            [Pos2::new(gx0, gy), Pos2::new(gx_peak, gy)],
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, glint_peak)),
-        ));
-        shapes.push(Shape::line_segment(
-            [Pos2::new(gx_peak, gy), Pos2::new(gx1, gy)],
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, glint_tail)),
-        ));
-    }
-
-    ui.painter().set(bg_idx, Shape::Vec(shapes));
 }
 
 /// Rounded squircle monogram badge for running windows and launcher items.
@@ -556,14 +419,13 @@ pub fn file_ext_badge(ui: &mut egui::Ui, filename: &str, p: Palette) {
 /// Subtle tinted status chip used across Home, Media, and Displays.
 pub fn status_chip(ui: &mut egui::Ui, label: &str, color: Color32) {
     Frame::NONE
-        .fill(with_alpha(color, 24))
-        .stroke(Stroke::new(1.0, with_alpha(color, 85)))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(8, 2))
+        .fill(with_alpha(color, 21))
+        .corner_radius(CornerRadius::same(5))
+        .inner_margin(Margin::symmetric(8, 3))
         .show(ui, |ui| {
             ui.label(
                 RichText::new(label)
-                    .font(semibold_font(9.5))
+                    .font(semibold_font(10.5))
                     .color(color),
             );
         });
@@ -580,15 +442,6 @@ pub fn paint_live_link_visual(
     let c = rect.center();
     let accent = if connected { p.success } else { p.text_tertiary };
     let line_col = if connected { p.text_primary } else { p.text_secondary };
-
-    // Soft ambient halo behind link
-    paint_radial_glow(
-        painter,
-        c,
-        rect.width().min(rect.height()) * 0.48,
-        accent,
-        if connected { 26 } else { 10 },
-    );
 
     // Desktop monitor silhouette (right)
     let mon = Rect::from_center_size(c + Vec2::new(34.0, -4.0), Vec2::new(56.0, 38.0));
@@ -901,7 +754,6 @@ fn desktop_button(
     fill: Color32,
     stroke: Stroke,
     semibold: bool,
-    min_h: f32,
 ) -> egui::Response {
     let text = if semibold {
         RichText::new(label).font(semibold_font(12.0)).color(text_col)
@@ -912,14 +764,14 @@ fn desktop_button(
         egui::Button::new(text)
             .fill(fill)
             .stroke(stroke)
-            .corner_radius(CornerRadius::same(10))
-            .min_size(Vec2::new(0.0, min_h)),
+            .corner_radius(CornerRadius::same(6))
+            .min_size(Vec2::new(0.0, 32.0)),
     )
 }
 
 /// High-contrast solid primary CTA squircle button.
 pub fn primary_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
-    desktop_button(ui, label, p.on_accent, p.accent, Stroke::NONE, true, 33.0)
+    desktop_button(ui, label, p.on_accent, p.accent, Stroke::NONE, true)
 }
 
 pub fn accent_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
@@ -930,7 +782,6 @@ pub fn accent_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::R
         with_alpha(p.accent, if p.is_light { 18 } else { 26 }),
         Stroke::new(1.0, with_alpha(p.accent, 110)),
         true,
-        30.0,
     )
 }
 
@@ -942,7 +793,6 @@ pub fn subtle_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::R
         p.control_fill,
         Stroke::new(1.0, p.rim_subtle),
         false,
-        30.0,
     )
 }
 
@@ -954,7 +804,6 @@ pub fn danger_pill_button(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::R
         with_alpha(p.danger, 22),
         Stroke::new(1.0, with_alpha(p.danger, 78)),
         true,
-        30.0,
     )
 }
 

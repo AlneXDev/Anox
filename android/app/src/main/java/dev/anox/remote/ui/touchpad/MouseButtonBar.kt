@@ -81,7 +81,7 @@ fun MouseButtonBar(
             .anoxSurface(
                 fill = AnoxColor.Raised,
                 borderColor = AnoxColor.Hairline,
-                radius = 20.dp,
+                radius = AnoxRadius.md,
                 role = SurfaceRoleKind.Content,
             )
             .padding(horizontal = 4.dp),
@@ -110,7 +110,7 @@ fun MouseButtonBar(
         ) { tint ->
             Text(
                 text = "L",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelLarge,
                 color = tint,
             )
         }
@@ -151,7 +151,7 @@ fun MouseButtonBar(
         ) { tint ->
             Text(
                 text = "R",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelLarge,
                 color = tint,
             )
         }
@@ -173,7 +173,7 @@ fun MouseButtonBar(
 
 @Composable
 private fun HairlineSplit() {
-    Spacer(modifier = Modifier.width(2.dp))
+    Spacer(Modifier.width(1.dp).height(16.dp).background(AnoxColor.Hairline))
 }
 
 @Composable
@@ -208,7 +208,7 @@ private fun HoldSegment(
         label = "segment-bg",
     )
     val tint by animateColorAsState(
-        targetValue = if (pressed) AnoxColor.Accent else AnoxColor.TextTertiary,
+        targetValue = if (pressed) AnoxColor.Accent else AnoxColor.TextSecondary,
         animationSpec = tween(AnoxMotion.PressMs),
         label = "segment-tint",
     )

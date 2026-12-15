@@ -49,6 +49,20 @@ class AnoxBackdropState {
     internal var chromeOrigin: Offset = Offset.Zero
 }
 
+/** Non-snapshot position holder so scrolling/sliding frosted cards don't trigger snapshot invalidations. */
+internal class FrostAnchor(
+    var x: Float = Float.NaN,
+    var y: Float = Float.NaN,
+) {
+    val isValid: Boolean get() = !x.isNaN()
+}
+
+private class BackdropRecordCache(
+    var size: IntSize = IntSize.Zero,
+    var version: Long = Long.MIN_VALUE,
+    var effect: RenderEffect? = null,
+)
+
 val LocalAnoxGlassBackdrop: ProvidableCompositionLocal<AnoxBackdropState?> =
     staticCompositionLocalOf { null }
 
@@ -92,6 +106,7 @@ fun Modifier.recordGlassBackdrop(
     state: AnoxBackdropState?,
     isChromeBackdrop: Boolean,
     blurSigmaDp: Float = 14f,
+    version: Long = -1L,
 ): Modifier {
     if (state == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !AnoxStyle.isGlass) {
         return this
@@ -100,6 +115,7 @@ fun Modifier.recordGlassBackdrop(
     val layoutDirection = LocalLayoutDirection.current
     val srcLayer = rememberGraphicsLayer()
     val frostedLayer = rememberGraphicsLayer()
+    val cache = remember { BackdropRecordCache() }
     val preset = AnoxStyle.glassLook
     val effectiveSigma = when (preset) {
         GlassLookStyle.Clear -> blurSigmaDp * 0.65f
@@ -133,6 +149,17 @@ fun Modifier.recordGlassBackdrop(
                 max(1, size.width.roundToInt()),
                 max(1, size.height.roundToInt()),
             )
+            val publishedLayer = if (isChromeBackdrop) state.chromeFrostedLayer else state.bgFrostedLayer
+            if (version >= 0L &&
+                cache.version == version &&
+                cache.size == fullSize &&
+                cache.effect === renderEffect &&
+                publishedLayer === frostedLayer
+            ) {
+                drawLayer(srcLayer)
+                return@drawWithContent
+            }
+
             val snapDensity = Density(density.density, density.fontScale)
             srcLayer.record(snapDensity, layoutDirection, fullSize) {
                 this@drawWithContent.drawContent()
@@ -151,5 +178,8 @@ fun Modifier.recordGlassBackdrop(
             } else {
                 state.bgFrostedLayer = frostedLayer
             }
+            cache.size = fullSize
+            cache.version = version
+            cache.effect = renderEffect
         }
 }

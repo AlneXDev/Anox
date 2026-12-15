@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.anox.remote.ui.theme.FROST_SCALE
+import dev.anox.remote.ui.theme.FrostAnchor
 import dev.anox.remote.ui.theme.AnoxColor
 import dev.anox.remote.ui.theme.LocalAnoxGlassBackdrop
 import dev.anox.remote.ui.theme.AnoxMotion
@@ -240,13 +241,17 @@ private fun Modifier.toastGlassShineAndShadow(
     val shape = RoundedCornerShape(cornerRadiusDp.dp)
     val backdrop = LocalAnoxGlassBackdrop.current
     val canFrost = AnoxStyle.isGlass && backdrop != null
-    var posInRoot by remember(canFrost) { mutableStateOf(Offset.Unspecified) }
+    val posAnchor = remember(canFrost) { FrostAnchor() }
 
     return this
         .then(
             if (canFrost) {
                 Modifier.onGloballyPositioned { coords ->
-                    if (coords.isAttached) posInRoot = coords.positionInRoot()
+                    if (coords.isAttached) {
+                        val p = coords.positionInRoot()
+                        posAnchor.x = p.x
+                        posAnchor.y = p.y
+                    }
                 }
             } else {
                 Modifier
@@ -345,15 +350,16 @@ private fun Modifier.toastGlassShineAndShadow(
             }
 
             onDrawBehind {
-                if (canFrost && backdrop != null && posInRoot != Offset.Unspecified) {
+                if (canFrost && backdrop != null && posAnchor.isValid) {
                     val frostLayer = backdrop.chromeFrostedLayer ?: backdrop.bgFrostedLayer
                     val origin = if (backdrop.chromeFrostedLayer != null) backdrop.chromeOrigin else backdrop.bgOrigin
                     if (frostLayer != null) {
-                        val rel = posInRoot - origin
+                        val relX = posAnchor.x - origin.x
+                        val relY = posAnchor.y - origin.y
                         val invScale = 1f / FROST_SCALE
                         clipPath(outline) {
                             scale(invScale, invScale, pivot = Offset.Zero) {
-                                translate(-rel.x * FROST_SCALE, -rel.y * FROST_SCALE) {
+                                translate(-relX * FROST_SCALE, -relY * FROST_SCALE) {
                                     drawLayer(frostLayer)
                                 }
                             }

@@ -5,9 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
@@ -117,7 +115,7 @@ fun Modifier.anoxSurface(
 
     val backdrop = LocalAnoxGlassBackdrop.current
     val canFrost = style == SurfaceStyle.Glass && backdrop != null && !nested
-    var posInRoot by remember(canFrost) { mutableStateOf(Offset.Unspecified) }
+    val posAnchor = remember(canFrost) { FrostAnchor() }
 
     val glassPreset = AnoxStyle.glassLook
     val glassTintFactor = when (glassPreset) {
@@ -227,7 +225,11 @@ fun Modifier.anoxSurface(
 
     val positioned = if (canFrost) {
         this.onGloballyPositioned { coords ->
-            if (coords.isAttached) posInRoot = coords.positionInRoot()
+            if (coords.isAttached) {
+                val p = coords.positionInRoot()
+                posAnchor.x = p.x
+                posAnchor.y = p.y
+            }
         }
     } else {
         this
@@ -415,6 +417,7 @@ fun Modifier.anoxSurface(
 
             val signalShadowColor = edgeColor.copy(alpha = 0.7f)
             val hardOffPx = if (hardShadowDp > 0.dp) hardShadowDp.toPx() else 0f
+            val cardBounds = Rect(0f, 0f, size.width, size.height)
 
             onDrawBehind {
                 // Hard offset shadow (Brutal / Signal) clipped strictly outside face
@@ -439,7 +442,7 @@ fun Modifier.anoxSurface(
                 }
 
                 // Real frosted GPU RenderEffect backdrop sampled cleanly at component root offset
-                if (canFrost && backdrop != null && posInRoot != Offset.Unspecified) {
+                if (canFrost && backdrop != null && posAnchor.isValid) {
                     val useChrome = role == SurfaceRoleKind.Floating || role == SurfaceRoleKind.Modal
                     val frostLayer = if (useChrome) {
                         backdrop.chromeFrostedLayer ?: backdrop.bgFrostedLayer
@@ -452,11 +455,12 @@ fun Modifier.anoxSurface(
                         backdrop.bgOrigin
                     }
                     if (frostLayer != null) {
-                        val rel = posInRoot - origin
+                        val relX = posAnchor.x - origin.x
+                        val relY = posAnchor.y - origin.y
                         val invScale = 1f / FROST_SCALE
                         clipPath(outlinePath) {
                             scale(invScale, invScale, pivot = Offset.Zero) {
-                                translate(-rel.x * FROST_SCALE, -rel.y * FROST_SCALE) {
+                                translate(-relX * FROST_SCALE, -relY * FROST_SCALE) {
                                     drawLayer(frostLayer)
                                 }
                             }
@@ -490,7 +494,7 @@ fun Modifier.anoxSurface(
                         drawRoundRect(brush = cornerSpecBrush, cornerRadius = cr, style = strokeStyle)
                     }
                     // Luma-reactive BackdropRimLight: brightens perimeter wherever bright aurora/items pass behind
-                    if (rimRingPath != null && rimLightPaint != null && backdrop != null && posInRoot != Offset.Unspecified) {
+                    if (rimRingPath != null && rimLightPaint != null && backdrop != null && posAnchor.isValid && AnoxStyle.liveBackgroundActive) {
                         val useChrome = role == SurfaceRoleKind.Floating || role == SurfaceRoleKind.Modal
                         val frostLayer = if (useChrome) {
                             backdrop.chromeFrostedLayer ?: backdrop.bgFrostedLayer
@@ -503,12 +507,13 @@ fun Modifier.anoxSurface(
                             backdrop.bgOrigin
                         }
                         if (frostLayer != null) {
-                            val rel = posInRoot - origin
+                            val relX = posAnchor.x - origin.x
+                            val relY = posAnchor.y - origin.y
                             val invScale = 1f / FROST_SCALE
                             clipPath(rimRingPath) {
-                                drawContext.canvas.saveLayer(Rect(0f, 0f, size.width, size.height), rimLightPaint)
+                                drawContext.canvas.saveLayer(cardBounds, rimLightPaint)
                                 scale(invScale, invScale, pivot = Offset.Zero) {
-                                    translate(-rel.x * FROST_SCALE, -rel.y * FROST_SCALE) {
+                                    translate(-relX * FROST_SCALE, -relY * FROST_SCALE) {
                                         drawLayer(frostLayer)
                                     }
                                 }

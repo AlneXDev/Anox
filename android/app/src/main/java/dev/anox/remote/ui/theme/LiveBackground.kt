@@ -10,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,6 +74,10 @@ fun LiveBackgroundLayer(
     }
 
     var timeSec by remember(look) { mutableFloatStateOf(STILL_SECONDS) }
+    var backdropVersion by remember { mutableLongStateOf(1L) }
+    LaunchedEffect(look, intensity, dark, ground, accent, partner, speed) {
+        backdropVersion++
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isStarted by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -87,26 +92,24 @@ fun LiveBackgroundLayer(
     LaunchedEffect(speed, look, isStarted) {
         if (speed <= 0f) {
             timeSec = STILL_SECONDS
+            backdropVersion++
             return@LaunchedEffect
         }
-        if (!isStarted) return@LaunchedEffect
-        val stride = if (motion == MotionLevel.Calm) 4 else 3
+        if (!isStarted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
+        // Bound background work independently of the panel refresh rate (~12 Hz full, ~7 Hz calm).
+        val intervalNs = if (motion == MotionLevel.Calm) 140_000_000L else 85_000_000L
         var lastNs = 0L
-        var skip = 0
         while (true) {
             withFrameNanos { ns ->
                 if (lastNs == 0L) {
                     lastNs = ns
-                } else {
-                    skip++
-                    if (skip >= stride) {
-                        skip = 0
-                        val dt = ((ns - lastNs).coerceIn(0L, 120_000_000L)) / 1_000_000_000f
-                        timeSec += dt * speed
-                        lastNs = ns
-                    }
+                } else if (ns - lastNs >= intervalNs - 500_000L) {
+                    timeSec += (ns - lastNs).coerceAtMost(150_000_000L) / 1_000_000_000f * speed
+                    backdropVersion++
+                    lastNs = ns
                 }
             }
+            kotlinx.coroutines.delay((intervalNs / 1_000_000L) - 10L)
         }
     }
 
@@ -128,6 +131,7 @@ fun LiveBackgroundLayer(
                 state = LocalAnoxGlassBackdrop.current,
                 isChromeBackdrop = false,
                 blurSigmaDp = 16f,
+                version = backdropVersion,
             ),
     )
 }

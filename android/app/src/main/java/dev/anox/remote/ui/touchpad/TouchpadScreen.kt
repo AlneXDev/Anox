@@ -10,11 +10,10 @@ import android.net.NetworkCapabilities
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -74,8 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -92,16 +90,13 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
@@ -115,7 +110,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.anox.remote.SessionService
 import dev.anox.remote.net.AnoxClient
 import dev.anox.remote.net.AnoxClient.ZoomPhase
@@ -128,6 +122,7 @@ import dev.anox.remote.ui.Tactile
 import dev.anox.remote.ui.apps.AppsSurface
 import dev.anox.remote.ui.clipboard.ClipboardSurface
 import dev.anox.remote.ui.controls.AnoxButton
+import dev.anox.remote.ui.controls.ToolbarAction
 import dev.anox.remote.ui.controls.AnoxPillChip
 import dev.anox.remote.ui.controls.AnoxToastHost
 import dev.anox.remote.ui.controls.AnoxToastState
@@ -169,12 +164,12 @@ import dev.anox.remote.ui.theme.AnoxStyle
 import dev.anox.remote.ui.theme.LiveBackgroundLayer
 import dev.anox.remote.ui.theme.LocalAnoxContentPadding
 import dev.anox.remote.ui.theme.LocalAnoxGlassBackdrop
+import dev.anox.remote.ui.theme.MotionLevel
 import dev.anox.remote.ui.theme.ProvideAnoxNested
 import dev.anox.remote.ui.theme.SurfaceRoleKind
 import dev.anox.remote.ui.theme.TabularNumbers
 import dev.anox.remote.ui.theme.ThemeMode
 import dev.anox.remote.ui.theme.anoxSurface
-import dev.anox.remote.ui.theme.recordGlassBackdrop
 import dev.anox.remote.ui.web.WebSurface
 import java.util.Locale
 import kotlin.math.abs
@@ -391,7 +386,11 @@ fun TouchpadScreen(
         ThemeMode.System -> systemDark
     }
 
-    val backdropState = remember { AnoxBackdropState() }
+    // Keep LocalAnoxGlassBackdrop constant across tab switches so staticCompositionLocalOf never invalidates the tree.
+    val sharedBackdrop = remember { AnoxBackdropState() }
+    val videoSurface = surface == Surface.Gamepad || surface == Surface.Screen
+    val directInput = appSettings.onboardingDone && (videoSurface || surface == Surface.Pad)
+    val backdropState = if (AnoxStyle.isGlass) sharedBackdrop else null
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var preferLandscape by remember { mutableStateOf<Boolean?>(null) }
     var immersiveChromeHidden by remember { mutableStateOf(false) }
@@ -416,8 +415,7 @@ fun TouchpadScreen(
         )
     }
 
-    val compactLandscape = isLandscape && (surface == Surface.Gamepad || surface == Surface.Screen)
-    val chromeHidden = (surface == Surface.Gamepad || surface == Surface.Screen) && (immersiveChromeHidden || compactLandscape)
+    val chromeHidden = videoSurface && (immersiveChromeHidden || isLandscape)
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -484,23 +482,18 @@ fun TouchpadScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .recordGlassBackdrop(
-                        state = if (surface == Surface.Screen || surface == Surface.Gamepad) null else backdropState,
-                        isChromeBackdrop = true,
-                        blurSigmaDp = 20f,
-                    ),
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 LiveBackgroundLayer(
                     enabled = appSettings.liveBackground,
                     look = appSettings.liveStyle,
                     intensity = appSettings.liveIntensity,
-                    motion = AnoxStyle.motionLevel,
+                    motion = if (directInput) MotionLevel.Off else AnoxStyle.motionLevel,
                     dark = effectiveDark,
                     oledBlack = appSettings.oledBlack,
                 )
+                if (videoSurface) {
+                    Box(modifier = Modifier.fillMaxSize().background(AnoxColor.Base))
+                }
 
                 AnimatedContent(
                     targetState = surface,
@@ -508,16 +501,17 @@ fun TouchpadScreen(
                         .fillMaxSize()
                         .clipToBounds(),
                     transitionSpec = {
-                        val ms = AnoxMotion.PageMs
-                        if (ms <= 0) {
+                        val ms = (AnoxMotion.PageMs * 0.72f).toInt()
+                        val spec = if (ms <= 0) {
                             fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                         } else {
                             val forward = targetState.ordinal >= initialState.ordinal
-                            val enterShift = if (forward) { it: Int -> it / 14 } else { it: Int -> -it / 14 }
-                            val exitShift = if (forward) { it: Int -> -it / 14 } else { it: Int -> it / 14 }
+                            val enterShift = if (forward) { it: Int -> it / 16 } else { it: Int -> -it / 16 }
+                            val exitShift = if (forward) { it: Int -> -it / 16 } else { it: Int -> it / 16 }
                             (slideInHorizontally(tween(ms, easing = AnoxMotion.Pulse)) { enterShift(it) } + fadeIn(tween(ms, easing = AnoxMotion.Pulse)))
-                                .togetherWith(slideOutHorizontally(tween(ms, easing = AnoxMotion.Pulse)) { exitShift(it) } + fadeOut(tween((ms * 0.7f).toInt())))
+                                .togetherWith(slideOutHorizontally(tween(ms, easing = AnoxMotion.Pulse)) { exitShift(it) } + fadeOut(tween((ms * 0.65f).toInt())))
                         }
+                        spec.using(SizeTransform(clip = false))
                     },
                     label = "surface-transition",
                 ) { target ->
@@ -575,6 +569,7 @@ fun TouchpadScreen(
                             monitors = paired?.monitorList.orEmpty(),
                             connected = paired != null,
                             haptics = tactile,
+                            bluetooth = transport == ConnectionTransport.Bluetooth,
                             isLandscape = isLandscape,
                             immersive = immersiveChromeHidden,
                             onToggleRotate = { preferLandscape = !isLandscape },
@@ -1468,12 +1463,15 @@ private fun PadSurface(
                     },
                 )
 
-                PadAmbientHorizon(
-                    dragLockedState = dragLockedState,
-                    wheelLock = wheelLock,
-                )
+                if (connected) {
+                    PadSurfaceGuides(
+                        dragLockedState = dragLockedState,
+                        wheelLock = wheelLock,
+                        modifier = Modifier.padding(top = 38.dp),
+                    )
+                }
 
-                PadOpticalTrackingCanvas(
+                PadPointerOverlay(
                     contactState = contactState,
                     pressedState = pressedState,
                     finger1State = finger1State,
@@ -1488,39 +1486,26 @@ private fun PadSurface(
                 if (!connected) {
                     Column(
                         modifier = Modifier
-                            .widthIn(max = 310.dp)
+                            .widthIn(max = 340.dp)
+                            .padding(top = 42.dp)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = AnoxSpace.xl, vertical = AnoxSpace.xs)
-                            .anoxSurface(
-                                fill = AnoxColor.Raised,
-                                borderColor = AnoxColor.Hairline,
-                                radius = AnoxRadius.md,
-                                role = SurfaceRoleKind.Content,
-                            )
-                            .padding(AnoxSpace.lg),
+                            .padding(horizontal = AnoxSpace.xl, vertical = AnoxSpace.md),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(AnoxSpace.md),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
-                        ) {
-                            WifiIcon(tint = AnoxColor.Accent)
-                            BluetoothIcon(tint = AnoxColor.TextSecondary)
-                            Text(
-                                text = "Ready to pair",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AnoxColor.TextPrimary,
-                            )
-                        }
+                        PcSurfaceIcon(tint = AnoxColor.Accent, size = 34.dp)
                         Text(
-                            text = if (quickSavedHost != null) {
-                                "Reconnect to ${quickSavedHost.hostName} or pair a new Windows host."
-                            } else {
-                                "Connect over Wi-Fi, scan QR, or use offline Bluetooth."
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AnoxColor.TextTertiary,
+                            text = quickSavedHost?.hostName ?: "Connect to your PC",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = AnoxColor.TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = if (quickSavedHost != null) "Saved PC" else "Wi-Fi or Bluetooth",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AnoxColor.TextSecondary,
                             textAlign = TextAlign.Center,
                         )
                         Column(
@@ -1529,14 +1514,14 @@ private fun PadSurface(
                         ) {
                             if (quickSavedHost != null) {
                                 AnoxButton(
-                                    label = "Connect to ${quickSavedHost.hostName}",
+                                    label = "Reconnect",
                                     onClick = { onQuickConnect(quickSavedHost) },
                                     haptics = tactile,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                             AnoxButton(
-                                label = if (quickSavedHost != null) "All hosts & QR" else "Pair host",
+                                label = if (quickSavedHost != null) "Other PCs" else "Pair a PC",
                                 onClick = onOpenPair,
                                 haptics = tactile,
                                 primary = quickSavedHost == null,
@@ -1657,60 +1642,22 @@ private fun PadFloatingPills(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompactPadPill(
+        ToolbarAction(
             label = "Buttons",
             active = showButtonBar,
-            haptics = haptics,
-            onClick = onToggleButtonBar,
+            onClick = {
+                haptics.key()
+                onToggleButtonBar()
+            },
         )
-        CompactPadPill(
+        ToolbarAction(
             label = "Gestures",
             active = showSettings,
-            haptics = haptics,
-            leadingIcon = { tint -> SlidersIcon(tint = tint, size = 12.dp) },
-            onClick = onOpenGestures,
-        )
-    }
-}
-
-@Composable
-private fun CompactPadPill(
-    label: String,
-    active: Boolean,
-    haptics: Tactile,
-    leadingIcon: (@Composable (Color) -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val bg = if (active) AnoxColor.Accent.copy(alpha = 0.22f) else AnoxColor.Overlay
-    val edge = if (active) AnoxColor.Accent else AnoxColor.Hairline
-    val tint = if (active) AnoxColor.Accent else AnoxColor.TextSecondary
-    Row(
-        modifier = Modifier
-            .height(28.dp)
-            .anoxSurface(
-                fill = bg,
-                borderColor = edge,
-                radius = 999.dp,
-                selected = active,
-                role = SurfaceRoleKind.Content,
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
+            leadingIcon = { tint -> SlidersIcon(tint = tint) },
+            onClick = {
                 haptics.key()
-                onClick()
-            }
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (leadingIcon != null) leadingIcon(tint)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            color = tint,
-            maxLines = 1,
+                onOpenGestures()
+            },
         )
     }
 }
@@ -1817,80 +1764,35 @@ private class VelocityRibbonBuffer {
     }
 }
 
-/**
- * Borderless edge-to-edge horizon cues cached in their own RenderNode (`graphicsLayer`).
- * Keeps the trackpad airy and completely free of boxy rectangle outlines while lighting up subtle
- * feathered top/bottom accent horizons during drag-lock or wheel-lock.
- */
 @Composable
-private fun PadAmbientHorizon(
+private fun PadSurfaceGuides(
     dragLockedState: androidx.compose.runtime.State<Boolean>,
     wheelLock: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    val dragActive = dragLockedState.value || wheelLock
-    val hairlineInk = AnoxColor.Hairline
-    val raisedColor = AnoxColor.Raised
-    val accent = AnoxColor.Accent
-
+    val locked = dragLockedState.value || wheelLock
+    val ink = if (locked) AnoxColor.Accent else AnoxColor.TextTertiary
     Spacer(
-        modifier = Modifier
-            .fillMaxSize()
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val topY = 3.dp.toPx()
-                val botY = (h - 3.dp.toPx()).coerceAtLeast(topY + 1f)
-                val spanH = (botY - topY).coerceAtLeast(1f)
-                val translucentFill = raisedColor.copy(alpha = 0.22f)
-                val lineColor = if (dragActive) accent.copy(alpha = 0.85f) else hairlineInk.copy(alpha = 0.26f)
-                val edgeBrush = Brush.horizontalGradient(
-                    0.0f to Color.Transparent,
-                    0.16f to lineColor,
-                    0.84f to lineColor,
-                    1.0f to Color.Transparent,
-                    startX = 0f,
-                    endX = w.coerceAtLeast(1f),
-                )
-                val haloBrush = if (dragActive) {
-                    Brush.horizontalGradient(
-                        0.0f to Color.Transparent,
-                        0.25f to accent.copy(alpha = 0.20f),
-                        0.75f to accent.copy(alpha = 0.20f),
-                        1.0f to Color.Transparent,
-                        startX = 0f,
-                        endX = w.coerceAtLeast(1f),
-                    )
-                } else {
-                    null
-                }
-                val strokePx = if (dragActive) 1.5.dp.toPx() else 0.75.dp.toPx()
-                val haloPx = 4.dp.toPx()
-
-                onDrawBehind {
-                    if (w <= 1f || h <= 1f) return@onDrawBehind
-                    drawRect(
-                        color = translucentFill,
-                        topLeft = Offset(0f, topY),
-                        size = Size(w, spanH),
-                    )
-                    if (haloBrush != null) {
-                        drawLine(haloBrush, Offset(0f, topY), Offset(w, topY), haloPx)
-                        drawLine(haloBrush, Offset(0f, botY), Offset(w, botY), haloPx)
-                    }
-                    drawLine(edgeBrush, Offset(0f, topY), Offset(w, topY), strokePx)
-                    drawLine(edgeBrush, Offset(0f, botY), Offset(w, botY), strokePx)
-                }
-            },
+        modifier.fillMaxSize().drawBehind {
+            val inset = 16.dp.toPx()
+            val length = 14.dp.toPx()
+            if (size.minDimension < 2 * (inset + length)) return@drawBehind
+            val stroke = if (locked) 2.dp.toPx() else 1.dp.toPx()
+            val color = ink.copy(alpha = if (locked) 0.9f else 0.35f)
+            // Mark the edges without shrinking the gesture area.
+            for (x in 0..1) for (y in 0..1) {
+                val dx = if (x == 0) 1f else -1f
+                val dy = if (y == 0) 1f else -1f
+                val corner = Offset(size.width * x + inset * dx, size.height * y + inset * dy)
+                drawLine(color, corner, corner + Offset(length * dx, 0f), stroke, StrokeCap.Round)
+                drawLine(color, corner, corner + Offset(0f, length * dy), stroke, StrokeCap.Round)
+            }
+        },
     )
 }
 
-/**
- * Enhanced optical finger-tracking overlay in its own isolated `graphicsLayer`:
- * dual-spring proximity aura circles (zero shader overdraw), 1:1 dual-ring heading reticle,
- * tapered 220ms cometary Bezier velocity ribbon, two-finger capsule bridge, and tap impulse.
- */
 @Composable
-private fun PadOpticalTrackingCanvas(
+private fun PadPointerOverlay(
     contactState: androidx.compose.runtime.State<Offset?>,
     pressedState: androidx.compose.runtime.State<Boolean>,
     finger1State: androidx.compose.runtime.State<Offset?>,
@@ -1903,298 +1805,82 @@ private fun PadOpticalTrackingCanvas(
 ) {
     val tailPath = remember { Path() }
     val headPath = remember { Path() }
-    var auraStrength by remember { mutableFloatStateOf(0f) }
-    var auraX by remember { mutableFloatStateOf(0f) }
-    var auraY by remember { mutableFloatStateOf(0f) }
-    var prevTrackX by remember { mutableFloatStateOf(0f) }
-    var prevTrackY by remember { mutableFloatStateOf(0f) }
-    var speedNorm by remember { mutableFloatStateOf(0f) }
-    var animTick by remember { mutableIntStateOf(0) }
+    val trailMs = AnoxMotion.PressMs.toLong()
+    val pulseMs = AnoxMotion.StateChangeMs.toLong()
+    var frameMs by remember { mutableLongStateOf(0L) }
+    val accent = AnoxColor.Accent
+    val surface = AnoxColor.Base
+    val ink = AnoxColor.TextPrimary
 
-    LaunchedEffect(contactState, pressedState, tapRippleState) {
-        var lastNs = 0L
+    // Positions update directly from touch. Only the trail and tap need a frame clock.
+    LaunchedEffect(ribbonBuffer, trailMs, pulseMs) {
+        if (pulseMs == 0L) return@LaunchedEffect
         while (true) {
-            val down = pressedState.value
-            val target = contactState.value
-            val nowMs = SystemClock.uptimeMillis()
+            val point = contactState.value
             val ripple = tapRippleState.value
-            val rippleActive = ripple != null && (nowMs - ripple.atMs) < 205L
-            val ribbonActive = ribbonBuffer.hasRecent(nowMs, 185L)
-            val settledDown = down && target != null &&
-                auraStrength >= 0.996f &&
-                abs(target.x - auraX) < 0.35f &&
-                abs(target.y - auraY) < 0.35f &&
-                speedNorm < 0.02f &&
-                !ribbonActive &&
-                !rippleActive
-            val settledIdle = !down && auraStrength <= 0.004f && !ribbonActive && !rippleActive
-
-            if (settledIdle || settledDown) {
-                if (!down) {
-                    auraStrength = 0f
-                    speedNorm = 0f
-                }
-                lastNs = 0L
-                val prevTarget = target
-                val prevDown = down
-                val prevRipple = ripple
-                snapshotFlow {
-                    Triple(pressedState.value, contactState.value, tapRippleState.value)
-                }.first { (d, pt, rp) ->
-                    d != prevDown || (d && pt != prevTarget) || rp != prevRipple
-                }
-                continue
-            }
-
-            withFrameNanos { ns ->
-                val dt = if (lastNs == 0L) 0.016f else ((ns - lastNs).coerceIn(1_000_000L, 64_000_000L)) / 1_000_000_000f
-                lastNs = ns
-                val targetStrength = if (down && target != null) 1f else 0f
-                val rate = if (targetStrength > auraStrength) 16f else 7.2f
-                val step = (dt * rate).coerceIn(0f, 1f)
-                auraStrength += (targetStrength - auraStrength) * step
-
-                if (target != null) {
-                    if (auraStrength < 0.06f && down) {
-                        auraX = target.x
-                        auraY = target.y
-                        prevTrackX = target.x
-                        prevTrackY = target.y
-                        speedNorm = 0f
-                    } else {
-                        val posStep = (dt * 24f).coerceIn(0f, 1f)
-                        auraX += (target.x - auraX) * posStep
-                        auraY += (target.y - auraY) * posStep
-
-                        val vx = target.x - prevTrackX
-                        val vy = target.y - prevTrackY
-                        val dist = hypot(vx, vy)
-                        if (dist > 0.6f) {
-                            val targetSpeed = ((dist / dt) / 1600f).coerceIn(0f, 1f)
-                            speedNorm += (targetSpeed - speedNorm) * (dt * 14f).coerceIn(0f, 1f)
-                        } else {
-                            speedNorm += (0f - speedNorm) * (dt * 10f).coerceIn(0f, 1f)
-                        }
-                        prevTrackX = target.x
-                        prevTrackY = target.y
-                    }
-                } else {
-                    speedNorm += (0f - speedNorm) * (dt * 10f).coerceIn(0f, 1f)
-                }
-                animTick++
+            val now = SystemClock.uptimeMillis()
+            val pulsing = ripple != null && now - ripple.atMs < pulseMs
+            if (!pulsing && !ribbonBuffer.hasRecent(now, trailMs)) {
+                frameMs = now
+                snapshotFlow { contactState.value != point || tapRippleState.value != ripple }.first { it }
+            } else {
+                withFrameNanos { frameMs = SystemClock.uptimeMillis() }
             }
         }
     }
-
-    val baseInk = AnoxColor.TextPrimary
-    val accent = AnoxColor.Accent
 
     Spacer(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer()
-            .drawWithCache {
-                val auraRadiusPx = 82.dp.toPx()
-                val auraBrush = Brush.radialGradient(
-                    0.0f to accent.copy(alpha = 0.28f),
-                    0.38f to accent.copy(alpha = 0.11f),
-                    0.72f to accent.copy(alpha = 0.025f),
-                    1.0f to Color.Transparent,
-                    center = Offset.Zero,
-                    radius = auraRadiusPx,
-                )
-                val coreGlowRadiusPx = 22.dp.toPx()
-                val coreGlowBrush = Brush.radialGradient(
-                    0.0f to Color.White.copy(alpha = 0.34f),
-                    0.42f to accent.copy(alpha = 0.28f),
-                    1.0f to Color.Transparent,
-                    center = Offset.Zero,
-                    radius = coreGlowRadiusPx,
-                )
-                val jewelColor = lerp(accent, Color.White, 0.56f)
-                val mistCoreTint = lerp(accent, Color.White, 0.32f)
-                val lensBasePx = 11.5.dp.toPx()
-                val lensMinPx = 9.0.dp.toPx()
-                val rimStrokePx = 0.85.dp.toPx()
-                val dotCorePx = 3.8.dp.toPx()
+        Modifier.fillMaxSize().clipToBounds().graphicsLayer().drawWithCache {
+            val radius = 19.dp.toPx()
+            val outline = Stroke(1.25.dp.toPx())
+            val lockStroke = Stroke(2.dp.toPx())
+            val tailStroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
+            val headStroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
 
-                onDrawBehind {
-                    val w = size.width
-                    val h = size.height
-                    if (w <= 1f || h <= 1f) return@onDrawBehind
-                    @Suppress("UNUSED_VARIABLE")
-                    val tick = animTick
-                    val activeStrength = auraStrength
-                    val dragActive = dragLockedState.value || wheelLock
-                    val f1 = finger1State.value
-                    val f2 = finger2State.value
-                    val pt = contactState.value
-                    val nowMs = SystemClock.uptimeMillis()
+            fun DrawScope.pointer(at: Offset, locked: Boolean) {
+                drawCircle(accent.copy(alpha = if (locked) 0.18f else 0.09f), radius, at)
+                drawCircle(accent.copy(alpha = 0.85f), radius, at, style = outline)
+                if (locked) drawCircle(accent, radius + 4.dp.toPx(), at, style = lockStroke)
+                drawCircle(surface, 5.5.dp.toPx(), at)
+                drawCircle(accent, 4.dp.toPx(), at)
+            }
 
-                    // 1. Continuous feather-soft radial photonic bloom (matrix-scaled)
-                    if (activeStrength > 0.02f) {
-                        val s = activeStrength.coerceIn(0.08f, 1f)
-                        if (f1 != null && f2 != null) {
-                            drawScaledAura(f1, s * 0.85f, auraBrush, auraRadiusPx)
-                            drawScaledAura(f2, s * 0.85f, auraBrush, auraRadiusPx)
-                        } else {
-                            drawScaledAura(Offset(auraX, auraY), s, auraBrush, auraRadiusPx)
-                        }
-                    }
-
-                    // 2. Velvety soft mist wake (no harsh stick line)
-                    if (f2 == null) {
-                        val peakVel = ribbonBuffer.fillTaperedBezierPaths(nowMs, 180L, tailPath, headPath)
-                        if (peakVel > 0.34f) {
-                            val ribbonFade = (if (pressedState.value) 1f else activeStrength.coerceIn(0.18f, 1f)) *
-                                ((peakVel - 0.30f) / 0.70f).coerceIn(0f, 1f)
-                            if (!tailPath.isEmpty) {
-                                drawPath(
-                                    path = tailPath,
-                                    color = accent.copy(alpha = 0.09f * ribbonFade),
-                                    style = Stroke(width = 6.5.dp.toPx() * peakVel, cap = StrokeCap.Round),
-                                )
-                            }
-                            if (!headPath.isEmpty) {
-                                drawPath(
-                                    path = headPath,
-                                    color = accent.copy(alpha = 0.14f * ribbonFade),
-                                    style = Stroke(width = 9.5.dp.toPx() * peakVel, cap = StrokeCap.Round),
-                                )
-                                drawPath(
-                                    path = headPath,
-                                    color = mistCoreTint.copy(alpha = 0.36f * ribbonFade),
-                                    style = Stroke(width = 3.2.dp.toPx() * peakVel, cap = StrokeCap.Round),
-                                )
-                            }
-                        }
-                    }
-
-                    // 3. Two-finger frosted capsule bridge (scroll / pinch)
-                    if (f1 != null && f2 != null) {
-                        val pinching = pinchActiveState.value
-                        drawLine(
-                            color = if (pinching) accent.copy(alpha = 0.18f) else baseInk.copy(alpha = 0.09f),
-                            start = f1,
-                            end = f2,
-                            strokeWidth = 24.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-
-                    // 4. Liquid-glass photonic fingertip lens(es) (zero target crosshairs)
-                    val lensRadius = (lensBasePx - (lensBasePx - lensMinPx) * speedNorm) +
-                        (1f - activeStrength) * 3.dp.toPx()
-                    val lensAlpha = activeStrength.coerceIn(0f, 1f)
-
-                    if (lensAlpha > 0.02f) {
-                        if (f1 != null && f2 != null) {
-                            drawGlassContactLens(f1.x, f1.y, lensBasePx, lensAlpha, false, accent, jewelColor, coreGlowBrush, coreGlowRadiusPx, dotCorePx, rimStrokePx)
-                            drawGlassContactLens(f2.x, f2.y, lensBasePx, lensAlpha, false, accent, jewelColor, coreGlowBrush, coreGlowRadiusPx, dotCorePx, rimStrokePx)
-                        } else {
-                            val cx = pt?.x ?: auraX
-                            val cy = pt?.y ?: auraY
-                            drawGlassContactLens(cx, cy, lensRadius, lensAlpha, dragActive, accent, jewelColor, coreGlowBrush, coreGlowRadiusPx, dotCorePx, rimStrokePx)
-                        }
-                    }
-
-                    // 5. Soft photonic tap pulse
-                    val ripple = tapRippleState.value
-                    if (ripple != null) {
-                        val age = nowMs - ripple.atMs
-                        if (age in 0L..220L) {
-                            val t = (age / 220f).coerceIn(0f, 1f)
-                            val ease = 1f - (1f - t) * (1f - t)
-                            val scaleM = if (ripple.secondary) 1.25f else 1f
-                            val ringColor = if (ripple.secondary) baseInk else accent
-                            drawCircle(
-                                color = ringColor.copy(alpha = 0.45f * (1f - ease)),
-                                radius = (8.dp.toPx() + 26.dp.toPx() * ease) * scaleM,
-                                center = ripple.pos,
-                                style = Stroke(width = (2.0f - 1.2f * ease).dp.toPx()),
-                            )
-                            drawCircle(
-                                color = ringColor.copy(alpha = 0.14f * (1f - ease)),
-                                radius = (6.dp.toPx() + 20.dp.toPx() * ease) * scaleM,
-                                center = ripple.pos,
-                            )
-                        }
+            onDrawBehind {
+                val now = frameMs
+                val f1 = finger1State.value
+                val f2 = finger2State.value
+                val point = contactState.value
+                val down = pressedState.value
+                if (trailMs > 0 && down && f2 == null) {
+                    val speed = ribbonBuffer.fillTaperedBezierPaths(now, trailMs, tailPath, headPath)
+                    if (speed > 0.34f) {
+                        drawPath(tailPath, accent.copy(alpha = speed * 0.18f), style = tailStroke)
+                        drawPath(headPath, accent.copy(alpha = speed * 0.38f), style = headStroke)
                     }
                 }
-            },
-    )
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawScaledAura(
-    center: Offset,
-    scaleFactor: Float,
-    brush: Brush,
-    radiusPx: Float,
-) {
-    translate(left = center.x, top = center.y) {
-        scale(scaleX = scaleFactor, scaleY = scaleFactor, pivot = Offset.Zero) {
-            drawCircle(brush = brush, radius = radiusPx, center = Offset.Zero)
-        }
-    }
-}
-
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGlassContactLens(
-    cx: Float,
-    cy: Float,
-    lensRadius: Float,
-    alpha: Float,
-    dragLocked: Boolean,
-    accent: Color,
-    jewelColor: Color,
-    coreGlowBrush: Brush,
-    coreGlowRadiusPx: Float,
-    dotCorePx: Float,
-    rimStrokePx: Float,
-) {
-    val center = Offset(cx, cy)
-    val glowScale = alpha.coerceIn(0.1f, 1f) * if (dragLocked) 1.25f else 1f
-    translate(left = cx, top = cy) {
-        scale(scaleX = glowScale, scaleY = glowScale, pivot = Offset.Zero) {
-            drawCircle(brush = coreGlowBrush, radius = coreGlowRadiusPx, center = Offset.Zero)
-        }
-    }
-    // Frosted translucent glass lens
-    drawCircle(
-        color = accent.copy(alpha = alpha * if (dragLocked) 0.24f else 0.15f),
-        radius = lensRadius,
-        center = center,
-    )
-    // Delicate full glass rim + top-left catchlight glint
-    drawCircle(
-        color = Color.White.copy(alpha = alpha * 0.24f),
-        radius = lensRadius,
-        center = center,
-        style = Stroke(width = rimStrokePx),
-    )
-    val tl = Offset(cx - lensRadius, cy - lensRadius)
-    val sz = Size(lensRadius * 2f, lensRadius * 2f)
-    drawArc(
-        color = Color.White.copy(alpha = alpha * 0.54f),
-        startAngle = -142f,
-        sweepAngle = 72f,
-        useCenter = false,
-        topLeft = tl,
-        size = sz,
-        style = Stroke(width = rimStrokePx * 1.25f, cap = StrokeCap.Round),
-    )
-    if (dragLocked) {
-        drawCircle(
-            color = accent.copy(alpha = 0.65f * alpha),
-            radius = lensRadius + 4.5.dp.toPx(),
-            center = center,
-            style = Stroke(width = 1.2.dp.toPx()),
-        )
-    }
-    // Warm diffused liquid-jewel center
-    drawCircle(
-        color = jewelColor.copy(alpha = 0.88f * alpha),
-        radius = dotCorePx,
-        center = center,
+                if (down && f1 != null && f2 != null) {
+                    val pinching = pinchActiveState.value
+                    val link = if (pinching) accent else ink
+                    drawLine(link.copy(alpha = if (pinching) 0.65f else 0.2f), f1, f2, 1.5.dp.toPx())
+                    pointer(f1, false)
+                    pointer(f2, false)
+                } else if (down && point != null) {
+                    pointer(point, dragLockedState.value || wheelLock)
+                }
+                val ripple = tapRippleState.value
+                if (ripple != null && now - ripple.atMs in 0L until pulseMs) {
+                    val remaining = 1f - (now - ripple.atMs) / pulseMs.toFloat()
+                    val color = if (ripple.secondary) ink else accent
+                    val spread = if (ripple.secondary) 18.dp else 12.dp
+                    drawCircle(
+                        color.copy(alpha = 0.7f * remaining),
+                        radius + spread.toPx() * (1f - remaining * remaining),
+                        ripple.pos,
+                        style = outline,
+                    )
+                }
+            }
+        },
     )
 }
 
@@ -2245,7 +1931,8 @@ private fun SurfaceDock(
             .anoxSurface(
                 fill = AnoxColor.Raised,
                 borderColor = AnoxColor.Hairline,
-                radius = if (compact) 24.dp else 28.dp,
+                radius = AnoxRadius.md,
+                allowShadow = false,
                 role = SurfaceRoleKind.Floating,
             )
             .padding(horizontal = 6.dp, vertical = if (compact) 3.dp else 5.dp)
@@ -2253,42 +1940,26 @@ private fun SurfaceDock(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProvideAnoxNested(true) {
         surfaces.forEach { item ->
             val active = item == selected
             val paperInvert = active && AnoxStyle.isPaper
-            val bg by animateColorAsState(
-                targetValue = when {
-                    paperInvert -> AnoxColor.TextPrimary
-                    active -> AnoxColor.Accent.copy(alpha = 0.20f)
-                    else -> Color.Transparent
-                },
-                animationSpec = tween(AnoxMotion.StateChangeMs, easing = AnoxMotion.Pulse),
-                label = "dock-bg-${item.id}",
-            )
-            val tint by animateColorAsState(
-                targetValue = when {
-                    paperInvert -> AnoxColor.Base
-                    active -> AnoxColor.Accent
-                    else -> AnoxColor.TextSecondary
-                },
-                animationSpec = tween(AnoxMotion.StateChangeMs, easing = AnoxMotion.Pulse),
-                label = "dock-tint-${item.id}",
-            )
-            val iconScale by animateFloatAsState(
-                targetValue = if (active) 1.06f else 1f,
-                animationSpec = tween(AnoxMotion.StateChangeMs, easing = AnoxMotion.Pulse),
-                label = "dock-scale-${item.id}",
-            )
-            val borderRim = if (active && !paperInvert) AnoxColor.Accent.copy(alpha = 0.36f) else Color.Transparent
+            val bg = when {
+                paperInvert -> AnoxColor.TextPrimary
+                active -> AnoxColor.Accent.copy(alpha = 0.14f)
+                else -> Color.Transparent
+            }
+            val tint = when {
+                paperInvert -> AnoxColor.Base
+                active -> AnoxColor.Accent
+                else -> AnoxColor.TextSecondary
+            }
             Box(
                 modifier = Modifier
                     .then(
                         if (scrollable) Modifier.widthIn(min = 58.dp) else Modifier.weight(1f),
                     )
                     .fillMaxHeight()
-                    .background(bg, RoundedCornerShape(22.dp))
-                    .border(0.75.dp, borderRim, RoundedCornerShape(22.dp))
+                    .background(bg, RoundedCornerShape(AnoxRadius.sm))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -2298,38 +1969,23 @@ private fun SurfaceDock(
                             onSelect(item)
                         }
                     }
-                    .padding(horizontal = AnoxSpace.sm),
+                    .padding(horizontal = AnoxSpace.xs),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    },
                 ) {
                     SurfaceDockIcon(surface = item, tint = tint)
                     Text(
                         text = surfaceShortName(item),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = tint,
                         maxLines = 1,
-                    )
-                }
-                if (active && !paperInvert) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 2.dp)
-                            .width(14.dp)
-                            .height(2.dp)
-                            .clip(CircleShape)
-                            .background(AnoxColor.Accent),
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-        }
         }
     }
 }
@@ -2350,16 +2006,16 @@ private fun surfaceShortName(surface: Surface): String = when (surface) {
 @Composable
 private fun SurfaceDockIcon(surface: Surface, tint: Color) {
     when (surface) {
-        Surface.Pad -> TouchpadSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.Keys -> KeysSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.Gamepad -> GamepadSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.Screen -> ScreenSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.Media -> MediaSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.Web -> WebSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.Apps -> AppsSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.Clip -> ClipSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.Deck -> DeckSurfaceIcon(tint = tint, size = 15.dp)
-        Surface.System -> PcSurfaceIcon(tint = tint, size = 15.dp)
+        Surface.Pad -> TouchpadSurfaceIcon(tint = tint)
+        Surface.Keys -> KeysSurfaceIcon(tint = tint)
+        Surface.Gamepad -> GamepadSurfaceIcon(tint = tint)
+        Surface.Screen -> ScreenSurfaceIcon(tint = tint)
+        Surface.Media -> MediaSurfaceIcon(tint = tint)
+        Surface.Web -> WebSurfaceIcon(tint = tint)
+        Surface.Apps -> AppsSurfaceIcon(tint = tint)
+        Surface.Clip -> ClipSurfaceIcon(tint = tint)
+        Surface.Deck -> DeckSurfaceIcon(tint = tint)
+        Surface.System -> PcSurfaceIcon(tint = tint)
     }
 }
 
@@ -2541,7 +2197,6 @@ private fun StatusRow(
     onToggleRotate: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    // Symmetrical KitHeaderCapsule matching bottom SurfaceDock's side margins, glass material, and width cap
     Row(
         modifier = modifier
             .widthIn(max = 600.dp)
@@ -2550,12 +2205,12 @@ private fun StatusRow(
             .height(if (isLandscape) 38.dp else 44.dp)
             .anoxSurface(
                 fill = AnoxColor.Raised,
-                borderColor = if (!connected) AnoxColor.Accent.copy(alpha = 0.6f) else AnoxColor.Hairline,
-                radius = 999.dp,
-                selected = !connected,
+                borderColor = AnoxColor.Hairline,
+                radius = AnoxRadius.md,
+                allowShadow = false,
                 role = SurfaceRoleKind.Floating,
             )
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(AnoxRadius.md))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -2578,7 +2233,7 @@ private fun StatusRow(
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(AnoxRadius.sm))
                     .background(if (isLandscape) AnoxColor.Accent.copy(alpha = 0.14f) else Color.Transparent)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -2591,8 +2246,8 @@ private fun StatusRow(
                 contentAlignment = Alignment.Center,
             ) {
                 RotateScreenIcon(
-                    tint = if (isLandscape) AnoxColor.Accent else AnoxColor.TextTertiary,
-                    size = 14.dp,
+                    tint = if (isLandscape) AnoxColor.Accent else AnoxColor.TextSecondary,
+                    size = 17.dp,
                 )
             }
             Spacer(Modifier.width(4.dp))
@@ -2600,7 +2255,7 @@ private fun StatusRow(
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(AnoxRadius.sm))
                         .background(AnoxColor.Overlay.copy(alpha = 0.72f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -2613,7 +2268,7 @@ private fun StatusRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "$monitors disp",
+                        text = "$monitors displays",
                         style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
                         color = AnoxColor.TextSecondary,
                         maxLines = 1,
@@ -2627,7 +2282,7 @@ private fun StatusRow(
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(AnoxRadius.sm))
                         .background(badgeBg)
                         .padding(horizontal = 11.dp),
                     contentAlignment = Alignment.Center,
@@ -2656,7 +2311,7 @@ private fun HeaderConnectionPill(
 ) {
     val latencyMs = latencyFlow.collectAsState().value
     val label = when {
-        !connected -> if (connecting) "Pairing" else "Pair host"
+        !connected -> if (connecting) "Connecting…" else "Disconnected"
         else -> latencyMs?.let {
             String.format(Locale.US, "%s · %.0f ms", transport.label, it)
         } ?: transport.label

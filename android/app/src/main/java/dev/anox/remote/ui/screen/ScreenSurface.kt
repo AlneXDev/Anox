@@ -1,14 +1,12 @@
 package dev.anox.remote.ui.screen
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,11 +26,13 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +41,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,22 +59,18 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -89,6 +84,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.anox.remote.net.AnoxClient
 import dev.anox.remote.ui.Tactile
 import dev.anox.remote.ui.controls.AnoxButton
+import dev.anox.remote.ui.controls.ToolbarAction
+import dev.anox.remote.ui.controls.ToolbarModes
 import dev.anox.remote.ui.icons.DockMenuIcon
 import dev.anox.remote.ui.icons.EyeIcon
 import dev.anox.remote.ui.icons.FullscreenIcon
@@ -100,18 +97,15 @@ import dev.anox.remote.ui.theme.AnoxColor
 import dev.anox.remote.ui.theme.AnoxRadius
 import dev.anox.remote.ui.theme.AnoxSpace
 import dev.anox.remote.ui.theme.LocalAnoxContentPadding
-import dev.anox.remote.ui.theme.ProvideAnoxNested
-import dev.anox.remote.ui.theme.SurfaceRoleKind
 import dev.anox.remote.ui.theme.TabularNumbers
-import dev.anox.remote.ui.theme.anoxSurface
 import dev.anox.remote.ui.touchpad.ScrollEngine
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 enum class ScreenInputMode(val label: String) {
     Touch("Touch"),
@@ -138,15 +132,17 @@ enum class StreamQuality(
     val quality: Int,
     val fps: Int,
 ) {
-    Fast("Fast", 1024, 74, 60),
-    Smooth("Smooth", 1280, 78, 50),
+    Lite("Lite", 480, 44, 20),
+    Fast("Fast", 800, 58, 40),
+    Smooth("Smooth", 1280, 72, 50),
     Hd("HD", 1920, 86, 40),
     ;
 
     fun next(): StreamQuality = when (this) {
+        Lite -> Fast
         Fast -> Smooth
         Smooth -> Hd
-        Hd -> Fast
+        Hd -> Lite
     }
 }
 
@@ -156,6 +152,7 @@ fun ScreenSurface(
     monitors: List<AnoxClient.MonitorInfo>,
     connected: Boolean,
     haptics: Tactile,
+    bluetooth: Boolean = false,
     isLandscape: Boolean = false,
     immersive: Boolean = false,
     onToggleRotate: () -> Unit = {},
@@ -173,8 +170,12 @@ fun ScreenSurface(
     var selectedMonitor by remember { mutableIntStateOf(0) }
     // Off by default until user clicks Eye -> zero background CPU/GPU/RAM usage
     var eyeVisible by remember { mutableStateOf(false) }
-    var appResumed by remember { mutableStateOf(true) }
-    var streamQuality by remember { mutableStateOf(StreamQuality.Fast) }
+    var appResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    var streamQuality by remember(bluetooth) {
+        mutableStateOf(if (bluetooth) StreamQuality.Lite else StreamQuality.Fast)
+    }
     var inputMode by remember { mutableStateOf(ScreenInputMode.Touch) }
     var scaleMode by remember { mutableStateOf(ScreenScaleMode.Fit) }
 
@@ -185,18 +186,11 @@ fun ScreenSurface(
     var imeField by remember { mutableStateOf(TextFieldValue(sentinel, TextRange(1))) }
     val imeFocusRequester = remember { FocusRequester() }
 
-    // 3-slot reusable ARGB_8888 pool: avoids overwriting/recycling a slot still held by Compose RenderThread
-    val decodeDispatcher = remember { Dispatchers.Default.limitedParallelism(1) }
-    val bitmapSlots = remember { arrayOfNulls<Bitmap>(3) }
-    var slotIndex by remember { mutableIntStateOf(0) }
-
-    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    var activeFrameMonitor by remember { mutableIntStateOf(-1) }
-    var frameWidth by remember { mutableIntStateOf(0) }
-    var frameHeight by remember { mutableIntStateOf(0) }
-    var fpsCounter by remember { mutableIntStateOf(0) }
-    var measuredFps by remember { mutableIntStateOf(0) }
-    var fpsWindowStart by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val shouldStream = connected && eyeVisible && appResumed
+    val expectedMonitor = selectedMonitor.coerceIn(0, monitors.lastIndex.coerceAtLeast(0))
+    var frameSize by remember(client, shouldStream, expectedMonitor) { mutableStateOf(IntSize.Zero) }
+    val hasFrame = frameSize != IntSize.Zero
+    val meter = remember(client, shouldStream, expectedMonitor, streamQuality) { StreamMeter() }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var zoomOffset by remember { mutableStateOf(Offset.Zero) }
@@ -273,112 +267,31 @@ fun ScreenSurface(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val shouldStream = connected && eyeVisible && appResumed
-
-    LaunchedEffect(shouldStream, selectedMonitor, streamQuality) {
-        if (shouldStream) {
-            client.startScreenStream(
-                monitorIndex = selectedMonitor,
-                maxWidth = streamQuality.maxWidth,
-                quality = streamQuality.quality,
-                fps = streamQuality.fps,
-            )
-        } else if (connected) {
-            client.stopScreenStream()
-        }
-    }
-
-    LaunchedEffect(selectedMonitor) {
-        bitmap = null
-        activeFrameMonitor = -1
-        frameWidth = 0
-        frameHeight = 0
+    LaunchedEffect(client, shouldStream, expectedMonitor, streamQuality) {
+        if (!shouldStream) return@LaunchedEffect
+        client.startScreenStream(
+            monitorIndex = expectedMonitor,
+            maxWidth = streamQuality.maxWidth,
+            quality = streamQuality.quality,
+            fps = streamQuality.fps,
+        )
+        // Keep the previous image visible while switching quality on the same monitor.
+        val first = client.screenFrame.filterNotNull().first { it.monitorIndex == expectedMonitor }
+        frameSize = IntSize(first.width, first.height)
     }
 
     LaunchedEffect(eyeVisible, connected) {
         if (!eyeVisible || !connected) {
-            bitmap = null
-            activeFrameMonitor = -1
-            frameWidth = 0
-            frameHeight = 0
-            measuredFps = 0
-            fpsCounter = 0
             zoomScale = 1f
             zoomOffset = Offset.Zero
             scrollEngine.reset()
-            withContext(decodeDispatcher) {
-                // Drop pool references safely without forcing recycle() while RenderThread finishes drawing
-                bitmapSlots.fill(null)
-            }
         }
     }
 
-    DisposableEffect(client, connected) {
+    DisposableEffect(client, shouldStream) {
         onDispose {
             scrollEngine.reset()
-            if (connected) client.stopScreenStream()
-            bitmap = null
-            activeFrameMonitor = -1
-            bitmapSlots.fill(null)
-        }
-    }
-
-    // Single long-lived conflated decoder loop: finishes decoding frame N cleanly before picking
-    // latest waiting frame N+k so rapid 60 FPS streams never starve cold Frame #1 decode.
-    val expectedMonitor = if (monitors.isNotEmpty()) selectedMonitor.coerceIn(0, monitors.lastIndex) else selectedMonitor
-    LaunchedEffect(shouldStream, expectedMonitor) {
-        if (!shouldStream) return@LaunchedEffect
-        var lastSeq = -1L
-        client.screenFrame.collect { frame ->
-            if (frame == null || frame.seq == lastSeq || frame.monitorIndex != expectedMonitor) return@collect
-            lastSeq = frame.seq
-            val decodedBmp = withContext(decodeDispatcher) {
-                val targetIdx = slotIndex
-                val candidate = bitmapSlots[targetIdx]
-                val canReuse = candidate != null &&
-                    !candidate.isRecycled &&
-                    candidate.width == frame.width &&
-                    candidate.height == frame.height
-                val opts = BitmapFactory.Options().apply {
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                    inMutable = true
-                    inSampleSize = 1
-                    if (canReuse) inBitmap = candidate
-                }
-                val res = runCatching {
-                    BitmapFactory.decodeByteArray(frame.jpegBytes, frame.offset, frame.length, opts)
-                }.getOrNull() ?: run {
-                    val fallbackOpts = BitmapFactory.Options().apply {
-                        inPreferredConfig = Bitmap.Config.ARGB_8888
-                        inMutable = true
-                        inSampleSize = 1
-                    }
-                    runCatching {
-                        BitmapFactory.decodeByteArray(frame.jpegBytes, frame.offset, frame.length, fallbackOpts)
-                    }.getOrNull()
-                }
-                if (res != null) {
-                    bitmapSlots[targetIdx] = res
-                    slotIndex = (targetIdx + 1) % bitmapSlots.size
-                }
-                res
-            }
-
-            if (decodedBmp != null && shouldStream) {
-                bitmap = decodedBmp.asImageBitmap()
-                activeFrameMonitor = frame.monitorIndex
-                frameWidth = decodedBmp.width
-                frameHeight = decodedBmp.height
-                val now = System.currentTimeMillis()
-                fpsCounter++
-                if (now - fpsWindowStart >= 1000L) {
-                    measuredFps = fpsCounter
-                    fpsCounter = 0
-                    fpsWindowStart = now
-                }
-                // Let Compose commit & advance render frame before reusing older ring slot
-                withFrameNanos { }
-            }
+            if (shouldStream) client.stopScreenStream()
         }
     }
 
@@ -398,32 +311,7 @@ fun ScreenSurface(
         }
     }
 
-    fun imageBoundsInContainer(): Rect {
-        val cw = containerSize.width.toFloat()
-        val ch = containerSize.height.toFloat()
-        if (cw <= 0f || ch <= 0f || frameWidth <= 0 || frameHeight <= 0) {
-            return Rect(0f, 0f, cw.coerceAtLeast(1f), ch.coerceAtLeast(1f))
-        }
-        return when (scaleMode) {
-            ScreenScaleMode.Full -> Rect(0f, 0f, cw, ch)
-            ScreenScaleMode.Fill -> {
-                val scale = maxOf(cw / frameWidth.toFloat(), ch / frameHeight.toFloat())
-                val dw = frameWidth * scale
-                val dh = frameHeight * scale
-                val left = (cw - dw) * 0.5f
-                val top = (ch - dh) * 0.5f
-                Rect(left, top, left + dw, top + dh)
-            }
-            ScreenScaleMode.Fit -> {
-                val scale = minOf(cw / frameWidth.toFloat(), ch / frameHeight.toFloat())
-                val dw = frameWidth * scale
-                val dh = frameHeight * scale
-                val left = (cw - dw) * 0.5f
-                val top = (ch - dh) * 0.5f
-                Rect(left, top, left + dw, top + dh)
-            }
-        }
-    }
+    fun imageBoundsInContainer(): Rect = screenBounds(containerSize, frameSize, scaleMode)
 
     fun clampOffset(offset: Offset, scale: Float): Offset {
         val cw = containerSize.width.toFloat()
@@ -455,12 +343,10 @@ fun ScreenSurface(
     }
 
     val currentInputMode by rememberUpdatedState(inputMode)
-    val currentMonitor by rememberUpdatedState(selectedMonitor)
+    val currentMonitor by rememberUpdatedState(expectedMonitor)
     val currentConnected by rememberUpdatedState(connected)
     val currentEyeVisible by rememberUpdatedState(eyeVisible)
-    val currentTouchReady by rememberUpdatedState(
-        connected && eyeVisible && bitmap != null && activeFrameMonitor == expectedMonitor,
-    )
+    val currentTouchReady by rememberUpdatedState(shouldStream && hasFrame)
 
     val outerHPad = when {
         immersive -> 0.dp
@@ -482,7 +368,7 @@ fun ScreenSurface(
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets(bottom = outerBotPad))),
         verticalArrangement = Arrangement.spacedBy(if (immersive) 0.dp else 8.dp),
     ) {
-        // Top Toolbar: zero overlap, Fits cleanly on narrow portrait & wide landscape
+        // Keep rotation and fullscreen fixed when stream options need to scroll.
         if (!immersive) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -490,11 +376,11 @@ fun ScreenSurface(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ScreenChip(
+                    ToolbarAction(
                         label = if (eyeVisible) "Hide" else "Show",
                         active = eyeVisible,
                         leadingIcon = { tint -> EyeIcon(open = eyeVisible, tint = tint, size = 14.dp) },
@@ -504,7 +390,7 @@ fun ScreenSurface(
                         },
                     )
                     if (monitors.size > 1) {
-                        ScreenChip(
+                        ToolbarAction(
                             label = "D${selectedMonitor + 1}/${monitors.size}",
                             active = false,
                             onClick = {
@@ -515,7 +401,7 @@ fun ScreenSurface(
                             },
                         )
                     }
-                    ScreenChip(
+                    ToolbarAction(
                         label = streamQuality.label,
                         active = streamQuality == StreamQuality.Hd,
                         onClick = {
@@ -523,23 +409,7 @@ fun ScreenSurface(
                             streamQuality = streamQuality.next()
                         },
                     )
-                    if (shouldStream && measuredFps >= 2) {
-                        Box(
-                            modifier = Modifier
-                                .height(26.dp)
-                                .clip(CircleShape)
-                                .background(AnoxColor.Success.copy(alpha = 0.14f))
-                                .padding(horizontal = 7.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "${measuredFps}fps",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp).merge(TabularNumbers),
-                                color = AnoxColor.Success,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    if (shouldStream && hasFrame) StreamRate(meter)
                 }
 
                 Spacer(Modifier.width(6.dp))
@@ -548,8 +418,8 @@ fun ScreenSurface(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (eyeVisible && bitmap != null) {
-                        ScreenChip(
+                    if (eyeVisible && hasFrame) {
+                        ToolbarAction(
                             label = scaleMode.label,
                             active = scaleMode != ScreenScaleMode.Fit,
                             onClick = {
@@ -560,19 +430,21 @@ fun ScreenSurface(
                             },
                         )
                     }
-                    ScreenChip(
+                    ToolbarAction(
                         label = "",
                         active = isLandscape,
-                        leadingIcon = { tint -> RotateScreenIcon(tint = tint, size = 14.dp) },
+                        description = "Rotate screen",
+                        leadingIcon = { tint -> RotateScreenIcon(tint = tint, size = 16.dp) },
                         onClick = {
                             haptics.key()
                             onToggleRotate()
                         },
                     )
-                    ScreenChip(
+                    ToolbarAction(
                         label = "",
                         active = false,
-                        leadingIcon = { tint -> FullscreenIcon(tint = tint, size = 14.dp) },
+                        description = "Enter fullscreen",
+                        leadingIcon = { tint -> FullscreenIcon(tint = tint, size = 16.dp) },
                         onClick = {
                             haptics.key()
                             showInlineKeys = false
@@ -580,10 +452,11 @@ fun ScreenSurface(
                         },
                     )
                     if (isLandscape) {
-                        ScreenChip(
+                        ToolbarAction(
                             label = "",
                             active = false,
-                            leadingIcon = { tint -> DockMenuIcon(tint = tint, size = 14.dp) },
+                            description = "Open navigation",
+                            leadingIcon = { tint -> DockMenuIcon(tint = tint, size = 16.dp) },
                             onClick = {
                                 haptics.key()
                                 onOpenTabs()
@@ -601,14 +474,14 @@ fun ScreenSurface(
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(viewportRadius))
-                .background(Color(0xFF06080A), RoundedCornerShape(viewportRadius))
+                .background(if (hasFrame) Color.Black else AnoxColor.Raised)
                 .then(
                     if (immersive) {
                         Modifier
                     } else {
                         Modifier.border(
                             width = 1.dp,
-                            color = if (shouldStream) AnoxColor.Accent.copy(alpha = 0.28f) else AnoxColor.Hairline.copy(alpha = 0.65f),
+                            color = AnoxColor.Hairline,
                             shape = RoundedCornerShape(viewportRadius),
                         )
                     },
@@ -886,57 +759,45 @@ fun ScreenSurface(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            val img = bitmap
             when {
                 !connected -> {
-                    ScreenPlaceholderCard(
+                    ScreenPlaceholder(
                         eyeOpen = false,
-                        title = "Not connected to PC",
-                        subtitle = "Pair with your Windows host first, then tap Show to stream your display.",
+                        title = "No PC connected",
                         haptics = haptics,
                         actionLabel = null,
                         onAction = null,
                     )
                 }
                 !eyeVisible -> {
-                    ScreenPlaceholderCard(
+                    ScreenPlaceholder(
                         eyeOpen = false,
-                        title = "Screen view is off",
-                        subtitle = if (inputMode == ScreenInputMode.Trackpad) {
-                            "Trackpad & Keys work live at 0% stream cost. Tap below to view your monitor."
-                        } else {
-                            "Zero CPU, GPU, and RAM used while hidden. Tap below when you want to see your PC."
-                        },
+                        title = "Screen hidden",
                         haptics = haptics,
-                        actionLabel = "Show Screen",
+                        actionLabel = "Show screen",
                         onAction = { eyeVisible = true },
                     )
                 }
-                img != null -> {
-                    val contentScale = when (scaleMode) {
-                        ScreenScaleMode.Fit -> ContentScale.Fit
-                        ScreenScaleMode.Fill -> ContentScale.Crop
-                        ScreenScaleMode.Full -> ContentScale.FillBounds
-                    }
-                    Image(
-                        bitmap = img,
-                        contentDescription = "PC Screen",
-                        contentScale = contentScale,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = zoomScale
-                                scaleY = zoomScale
-                                translationX = zoomOffset.x
-                                translationY = zoomOffset.y
-                            },
+                shouldStream && hasFrame -> {
+                    DesktopVideo(
+                        client = client,
+                        monitor = expectedMonitor,
+                        frameSize = frameSize,
+                        meter = meter,
+                        onResize = { frameSize = it },
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            val bounds = imageBoundsInContainer()
+                            scaleX = zoomScale * bounds.width / containerSize.width.coerceAtLeast(1)
+                            scaleY = zoomScale * bounds.height / containerSize.height.coerceAtLeast(1)
+                            translationX = zoomOffset.x
+                            translationY = zoomOffset.y
+                        },
                     )
                 }
                 else -> {
-                    ScreenPlaceholderCard(
+                    ScreenPlaceholder(
                         eyeOpen = true,
-                        title = "Starting screen stream…",
-                        subtitle = "Waiting for the first frame from Windows.",
+                        title = "Connecting to display…",
                         haptics = haptics,
                         actionLabel = null,
                         onAction = null,
@@ -1045,54 +906,21 @@ fun ScreenSurface(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(AnoxColor.Raised.copy(alpha = 0.90f), CircleShape)
-                        .border(0.75.dp, AnoxColor.Hairline.copy(alpha = 0.65f), CircleShape)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                ToolbarModes(
+                    modes = ScreenInputMode.entries,
+                    selected = inputMode,
+                    label = { it.label },
+                    modifier = Modifier.weight(1f, fill = false),
                 ) {
-                    ScreenInputMode.entries.forEach { m ->
-                            val selected = inputMode == m
-                            Box(
-                                modifier = Modifier
-                                    .height(26.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) AnoxColor.Accent.copy(alpha = 0.22f) else Color.Transparent)
-                                    .border(
-                                        width = 0.75.dp,
-                                        color = if (selected) AnoxColor.Accent.copy(alpha = 0.65f) else Color.Transparent,
-                                        shape = CircleShape,
-                                    )
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) {
-                                        if (!selected) {
-                                            haptics.key()
-                                            inputMode = m
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = m.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (selected) AnoxColor.Accent else AnoxColor.TextSecondary,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-
+                    haptics.key()
+                    inputMode = it
+                }
+                Spacer(Modifier.width(6.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ScreenChip(
+                    ToolbarAction(
                         label = "R-Click",
                         active = false,
                         onClick = {
@@ -1100,7 +928,7 @@ fun ScreenSurface(
                             if (connected) client.rightClick()
                         },
                     )
-                    ScreenChip(
+                    ToolbarAction(
                         label = "Keys",
                         active = showInlineKeys,
                         leadingIcon = { tint -> KeysSurfaceIcon(tint = tint, size = 13.dp) },
@@ -1116,113 +944,43 @@ fun ScreenSurface(
 }
 
 @Composable
-private fun ScreenPlaceholderCard(
+private fun ScreenPlaceholder(
     eyeOpen: Boolean,
     title: String,
-    subtitle: String,
     haptics: Tactile,
     actionLabel: String?,
     onAction: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier
-            .widthIn(max = 310.dp)
-            .padding(AnoxSpace.xl)
-            .anoxSurface(
-                fill = AnoxColor.Raised.copy(alpha = 0.92f),
-                borderColor = AnoxColor.Hairline,
-                radius = AnoxRadius.md,
-                role = SurfaceRoleKind.Content,
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = onAction != null,
-                onClick = {
-                    if (onAction != null) {
-                        haptics.key()
-                        onAction()
-                    }
-                },
-            )
-            .padding(AnoxSpace.lg),
+            .widthIn(max = 260.dp)
+            .verticalScroll(rememberScrollState())
+            .clickable(enabled = onAction != null) {
+                haptics.key()
+                onAction?.invoke()
+            }
+            .padding(AnoxSpace.md),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(AnoxSpace.md),
     ) {
-        ProvideAnoxNested(true) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(AnoxColor.Accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                EyeIcon(open = eyeOpen, tint = AnoxColor.Accent, size = 21.dp)
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = AnoxColor.TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = AnoxColor.TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-            if (actionLabel != null && onAction != null) {
-                Spacer(Modifier.height(4.dp))
-                AnoxButton(
-                    label = actionLabel,
-                    onClick = onAction,
-                    haptics = haptics,
-                    modifier = Modifier.fillMaxWidth(),
-                    leadingIcon = { tint -> EyeIcon(open = true, tint = tint, size = 16.dp) },
-                )
-            }
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(AnoxColor.Accent.copy(alpha = 0.10f))
+                .border(0.8.dp, AnoxColor.Hairline, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            EyeIcon(open = eyeOpen, tint = AnoxColor.Accent, size = 24.dp)
         }
-    }
-}
-
-@Composable
-private fun ScreenChip(
-    label: String,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    leadingIcon: (@Composable (Color) -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val tint = if (active) AnoxColor.Accent else AnoxColor.TextSecondary
-    val fill = if (active) AnoxColor.Accent.copy(alpha = 0.18f) else AnoxColor.Raised.copy(alpha = 0.90f)
-    val rim = if (active) AnoxColor.Accent.copy(alpha = 0.7f) else AnoxColor.Hairline.copy(alpha = 0.65f)
-    Row(
-        modifier = modifier
-            .height(28.dp)
-            .clip(CircleShape)
-            .background(fill, CircleShape)
-            .border(width = if (active) 1.dp else 0.75.dp, color = rim, shape = CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = if (label.isEmpty()) 8.dp else 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        if (leadingIcon != null) {
-            leadingIcon(tint)
-            if (label.isNotEmpty()) Spacer(Modifier.width(4.dp))
-        }
-        if (label.isNotEmpty()) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = tint,
-                maxLines = 1,
-                softWrap = false,
-            )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = AnoxColor.TextPrimary,
+            textAlign = TextAlign.Center,
+        )
+        if (actionLabel != null && onAction != null) {
+            AnoxButton(label = actionLabel, onClick = onAction, haptics = haptics)
         }
     }
 }

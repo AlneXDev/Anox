@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
@@ -46,6 +50,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -103,7 +109,7 @@ fun AnoxButton(
     val content = when {
         !enabled -> AnoxColor.TextTertiary
         paperInvert -> AnoxColor.Base
-        primary -> AnoxColor.OnAccent.takeIf { it != Color.Transparent && it != AnoxColor.Base } ?: Color.White
+        primary -> AnoxColor.OnAccent
         else -> AnoxColor.TextPrimary
     }
     val edge = when {
@@ -119,12 +125,19 @@ fun AnoxButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .anoxSurface(
-                fill = background,
-                borderColor = edge,
-                radius = AnoxRadius.sm,
-                pressed = pressed,
-                selected = primary && !AnoxStyle.isBrutal && !AnoxStyle.isSignal,
+            .then(
+                if (primary && enabled && AnoxStyle.isGlass) {
+                    // OnAccent is chosen for an opaque fill, even over a live backdrop.
+                    Modifier.background(background, RoundedCornerShape(AnoxRadius.sm))
+                } else {
+                    Modifier.anoxSurface(
+                        fill = background,
+                        borderColor = edge,
+                        radius = AnoxRadius.sm,
+                        pressed = pressed,
+                        selected = primary && !AnoxStyle.isBrutal && !AnoxStyle.isSignal,
+                    )
+                },
             )
             .clickable(
                 interactionSource = interaction,
@@ -151,6 +164,74 @@ fun AnoxButton(
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+internal fun ToolbarAction(
+    label: String,
+    active: Boolean,
+    description: String? = null,
+    leadingIcon: (@Composable (Color) -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val tint = if (active) AnoxColor.Accent else AnoxColor.TextSecondary
+    val rim = if (active) AnoxColor.Accent.copy(alpha = 0.50f) else AnoxColor.Hairline.copy(alpha = 0.65f)
+    Row(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(AnoxRadius.sm))
+            .background(if (active) AnoxColor.Accent.copy(alpha = 0.14f) else AnoxColor.Raised)
+            .border(0.75.dp, rim, RoundedCornerShape(AnoxRadius.sm))
+            .semantics { if (description != null) contentDescription = description }
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        leadingIcon?.invoke(tint)
+        if (label.isNotEmpty()) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+internal fun <T> ToolbarModes(
+    modes: List<T>,
+    selected: T,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+    onSelect: (T) -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .background(AnoxColor.Raised, RoundedCornerShape(AnoxRadius.sm))
+            .border(0.75.dp, AnoxColor.Hairline.copy(alpha = 0.65f), RoundedCornerShape(AnoxRadius.sm))
+            .padding(3.dp)
+            .horizontalScroll(rememberScrollState())
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        modes.forEach { mode ->
+            val active = selected == mode
+            Box(
+                modifier = Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape((AnoxRadius.sm - 3.dp).coerceAtLeast(0.dp)))
+                    .background(if (active) AnoxColor.Accent.copy(alpha = 0.15f) else Color.Transparent)
+                    .selectable(selected = active, role = Role.Tab) { if (!active) onSelect(mode) }
+                    .padding(horizontal = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label(mode),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (active) AnoxColor.Accent else AnoxColor.TextSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -360,7 +441,7 @@ fun AnoxSwitch(
     }
     val thumbTarget = when {
         !enabled -> if (checked) AnoxColor.TextSecondary else AnoxColor.TextTertiary
-        checked -> AnoxColor.OnAccent.takeIf { it != Color.Transparent && it != AnoxColor.Base } ?: Color.White
+        checked -> AnoxColor.OnAccent
         else -> AnoxColor.TextSecondary
     }
     val trackColor by animateColorAsState(

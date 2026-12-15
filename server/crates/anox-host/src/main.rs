@@ -522,7 +522,7 @@ where
         std::sync::Condvar::new(),
     ));
     let (screen_tx, mut screen_rx) =
-        mpsc::channel::<(anox_platform::screen::CapturedScreen, u32, u64)>(2);
+        mpsc::channel::<(anox_platform::screen::CapturedScreen, u32, u64)>(1);
     let screen_state_bg = Arc::clone(&screen_state);
     let screen_thread = std::thread::Builder::new()
         .name("anox-screen".into())
@@ -531,7 +531,6 @@ where
             let mut capturer: Option<anox_platform::screen::ScreenCapturer> = None;
             let mut seq: u32 = 0;
             loop {
-                let frame_start = std::time::Instant::now();
                 let cfg = {
                     let mut guard = match cfg_lock.lock() {
                         Ok(g) => g,
@@ -550,7 +549,8 @@ where
                     *guard
                 };
 
-                // Exit promptly if session receiver dropped; throttle only on backpressure
+                // Keep only one frame ahead of the writer on a slow link.
+                let frame_start = std::time::Instant::now();
                 let permit = match screen_tx.try_reserve() {
                     Ok(p) => p,
                     Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => break,
@@ -585,8 +585,7 @@ where
                     drop(permit);
                 }
 
-                let frame_budget =
-                    Duration::from_millis((1000 / u64::from(cfg.fps.clamp(4, 60))).max(16));
+                let frame_budget = Duration::from_secs(1) / u32::from(cfg.fps.clamp(4, 60));
                 if let Some(remaining) = frame_budget.checked_sub(frame_start.elapsed())
                     && !remaining.is_zero()
                     && let Ok(guard) = cfg_lock.lock()

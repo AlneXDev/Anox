@@ -113,7 +113,7 @@ struct DxgiMonitorDup {
     ctx: ID3D11DeviceContext,
     dup: IDXGIOutputDuplication,
     staging: ID3D11Texture2D,
-    cached_bgra: Vec<u8>,
+    scaled: ScaledDesktop,
     has_frame: bool,
 }
 
@@ -212,7 +212,7 @@ impl DxgiMonitorDup {
                     ctx,
                     dup,
                     staging,
-                    cached_bgra: vec![0u8; (src_w as usize) * (src_h as usize) * 4],
+                    scaled: ScaledDesktop::default(),
                     has_frame: false,
                 });
             }
@@ -220,12 +220,14 @@ impl DxgiMonitorDup {
         None
     }
 
-    /// Acquires the newest desktop frame into `cached_bgra` if available.
-    /// Returns:
-    /// - `Ok(true)` if `cached_bgra` was freshly updated on the GPU
+    /// Acquires and scales the newest desktop before overlaying the cursor.
+    /// - `Ok(true)` if the scaled pixels changed
     /// - `Ok(false)` if desktop was unchanged (`WAIT_TIMEOUT`) while `has_frame` is true
     /// - `Err(lost)` if duplication handle was lost/timed out on initial frame and needs fallback/reopen
-    fn acquire_desktop(&mut self, timeout_ms: u32) -> Result<bool, bool> {
+    fn acquire_desktop(&mut self, timeout_ms: u32, dst_w: u32, dst_h: u32) -> Result<bool, bool> {
+        // A resize needs a fresh source. The previous staging texture stays valid
+        // even when DXGI has no new desktop image to offer.
+        let resize = self.has_frame && self.scaled.size != (dst_w, dst_h);
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut res: Option<IDXGIResource> = None;
         let hr = unsafe { self.dup.AcquireNextFrame(timeout_ms, &mut info, &mut res) };
@@ -242,31 +244,7 @@ impl DxgiMonitorDup {
                     unsafe {
                         self.ctx.CopyResource(&self.staging, &tex);
                     }
-                    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-                    if unsafe {
-                        self.ctx
-                            .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-                    }
-                    .is_ok()
-                    {
-                        let row_bytes = (self.src_w as usize) * 4;
-                        let pitch = mapped.RowPitch as usize;
-                        let total_src = pitch * (self.src_h as usize);
-                        let src_slice = unsafe {
-                            std::slice::from_raw_parts(mapped.pData as *const u8, total_src)
-                        };
-                        for y in 0..(self.src_h as usize) {
-                            let s_off = y * pitch;
-                            let d_off = y * row_bytes;
-                            self.cached_bgra[d_off..d_off + row_bytes]
-                                .copy_from_slice(&src_slice[s_off..s_off + row_bytes]);
-                        }
-                        unsafe {
-                            self.ctx.Unmap(&self.staging, 0);
-                        }
-                        self.has_frame = true;
-                        copied = true;
-                    }
+                    copied = true;
                 }
                 unsafe {
                     let _ = self.dup.ReleaseFrame();
@@ -274,10 +252,17 @@ impl DxgiMonitorDup {
                 if has_image && !copied {
                     return Err(true);
                 }
-                Ok(copied)
+                if copied || resize {
+                    self.rescale_staging(dst_w, dst_h)?;
+                    self.has_frame = true;
+                }
+                Ok(copied || resize)
             }
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
-                if self.has_frame {
+                if resize {
+                    self.rescale_staging(dst_w, dst_h)?;
+                    Ok(true)
+                } else if self.has_frame {
                     Ok(false)
                 } else {
                     Err(false)
@@ -287,6 +272,46 @@ impl DxgiMonitorDup {
                 Err(true)
             }
             Err(_) => Err(true),
+        }
+    }
+
+    fn rescale_staging(&mut self, dst_w: u32, dst_h: u32) -> Result<(), bool> {
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe { self.ctx.Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) }
+            .map_err(|_| true)?;
+        let pitch = mapped.RowPitch as usize;
+        let len = pitch * self.src_h as usize;
+        // SAFETY: mapped is live until Unmap, with RowPitch bytes per staging row.
+        let src = unsafe { std::slice::from_raw_parts(mapped.pData.cast::<u8>(), len) };
+        self.scaled.update(src, pitch, self.src_w, self.src_h, dst_w, dst_h);
+        unsafe { self.ctx.Unmap(&self.staging, 0) };
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct ScaledDesktop {
+    size: (u32, u32),
+    src_size: (u32, u32),
+    x_lut: Vec<(usize, usize, u32)>,
+    pixels: Vec<u8>,
+}
+
+impl ScaledDesktop {
+    fn update(&mut self, src: &[u8], pitch: usize, sw: u32, sh: u32, dw: u32, dh: u32) {
+        self.size = (dw, dh);
+        let stride = dw as usize * 4;
+        self.pixels.resize(stride * dh as usize, 0);
+        if (sw, sh) == (dw, dh) {
+            for (row, out) in src.chunks_exact(pitch).zip(self.pixels.chunks_exact_mut(stride)) {
+                out.copy_from_slice(&row[..stride]);
+            }
+        } else {
+            if self.src_size != (sw, dw) || self.x_lut.len() != dw as usize {
+                fill_x_lut(&mut self.x_lut, sw as usize, dw as usize);
+                self.src_size = (sw, dw);
+            }
+            scale_pitched_bgra_with_lut(src, pitch, sh, &self.x_lut, &mut self.pixels, dw, dh);
         }
     }
 }
@@ -327,10 +352,9 @@ pub struct ScreenCapturer {
     dxgi: Option<DxgiMonitorDup>,
     dxgi_cooldown: u8,
     rgb_fallback: Vec<u8>,
-    jpeg: Vec<u8>,
     last_cursor_sig: u64,
     last_revision: u64,
-    last_sent_at: std::time::Instant,
+    try_wic_32: bool,
     _com: ComMtaGuard,
 }
 
@@ -358,12 +382,9 @@ impl ScreenCapturer {
             dxgi: None,
             dxgi_cooldown: 0,
             rgb_fallback: Vec::new(),
-            jpeg: Vec::with_capacity(96 * 1024),
             last_cursor_sig: u64::MAX,
             last_revision: u64::MAX,
-            last_sent_at: std::time::Instant::now()
-                .checked_sub(std::time::Duration::from_secs(10))
-                .unwrap_or_else(std::time::Instant::now),
+            try_wic_32: true,
             _com: com,
         })
     }
@@ -459,7 +480,7 @@ impl ScreenCapturer {
         let mut desktop_changed = force;
 
         if let Some(dup) = self.dxgi.as_mut() {
-            match dup.acquire_desktop(if dup.has_frame { 2 } else { 4 }) {
+            match dup.acquire_desktop(if dup.has_frame { 0 } else { 4 }, dst_w, dst_h) {
                 Ok(updated) => {
                     used_dxgi = true;
                     if updated {
@@ -473,23 +494,13 @@ impl ScreenCapturer {
                         return Ok(None);
                     }
                     let dst_bgra = unsafe { std::slice::from_raw_parts_mut(bits_ptr, dst_len) };
-                    if dup.src_w == dst_w && dup.src_h == dst_h {
-                        dst_bgra.copy_from_slice(&dup.cached_bgra);
-                    } else {
-                        downscale_bgra_bilinear(
-                            &dup.cached_bgra,
-                            dup.src_w,
-                            dup.src_h,
-                            dst_bgra,
-                            dst_w,
-                            dst_h,
-                        );
-                    }
+                    dst_bgra.copy_from_slice(&dup.scaled.pixels);
                     self.last_cursor_sig = draw_cursor_overlay(self.mem_dc.0, &mon, dst_w, dst_h);
                 }
                 Err(lost) => {
                     if lost {
                         self.dxgi = None;
+                        self.dxgi_cooldown = 30;
                     }
                 }
             }
@@ -524,13 +535,14 @@ impl ScreenCapturer {
 
         let bgra = unsafe { std::slice::from_raw_parts(bits_ptr as *const u8, dst_len) };
         let q = quality.clamp(35, 95);
-        self.jpeg.clear();
+        let mut jpeg = Vec::with_capacity(64 * 1024);
 
         let px_count = (dst_w as usize) * (dst_h as usize);
         let encoded_wic = self.wic_factory.as_ref().is_some_and(|f| {
             // Fast path: encode directly from 32bpp BGRA/BGR slice without copying to 24bpp
-            if encode_jpeg_wic_32bpp(f, bgra, dst_w, dst_h, q, &mut self.jpeg).is_ok()
-                && !self.jpeg.is_empty()
+            if self.try_wic_32
+                && encode_jpeg_wic_32bpp(f, bgra, dst_w, dst_h, q, &mut jpeg).is_ok()
+                && !jpeg.is_empty()
             {
                 return true;
             }
@@ -546,8 +558,12 @@ impl ScreenCapturer {
                 dst[1] = src[1];
                 dst[2] = src[2];
             }
-            encode_jpeg_wic(f, &self.rgb_fallback, dst_w, dst_h, q, &mut self.jpeg).is_ok()
-                && !self.jpeg.is_empty()
+            let ok = encode_jpeg_wic(f, &self.rgb_fallback, dst_w, dst_h, q, &mut jpeg).is_ok()
+                && !jpeg.is_empty();
+            if ok {
+                self.try_wic_32 = false;
+            }
+            ok
         });
 
         if !encoded_wic {
@@ -562,23 +578,22 @@ impl ScreenCapturer {
                 dst[1] = src[1];
                 dst[2] = src[0];
             }
-            self.jpeg.clear();
-            let mut enc = JpegEncoder::new_with_quality(&mut self.jpeg, q);
+            jpeg.clear();
+            let mut enc = JpegEncoder::new_with_quality(&mut jpeg, q);
             enc.encode(&self.rgb_fallback, dst_w, dst_h, image::ExtendedColorType::Rgb8)
                 .map_err(|e| format!("jpeg encode failed: {e}"))?;
         }
-        if self.jpeg.is_empty() {
+        if jpeg.is_empty() {
             return Err("jpeg encode produced empty output".into());
         }
 
         self.last_revision = revision;
-        self.last_sent_at = std::time::Instant::now();
 
         Ok(Some(CapturedScreen {
             monitor_index: idx,
             width: dst_w,
             height: dst_h,
-            jpeg: self.jpeg.clone(),
+            jpeg,
         }))
     }
 }
@@ -689,6 +704,18 @@ fn encode_jpeg_wic_fmt(
     Ok(())
 }
 
+fn fill_x_lut(out: &mut Vec<(usize, usize, u32)>, sw: usize, dw: usize) {
+    out.clear();
+    out.reserve(dw);
+    for x in 0..dw {
+        let fx = ((x as u64) * ((sw - 1) as u64) * 256) / (dw.max(2) - 1) as u64;
+        let x0 = (fx >> 8) as usize;
+        let x1 = (x0 + 1).min(sw - 1);
+        let wx = (fx & 0xff) as u32;
+        out.push((x0 * 4, x1 * 4, wx));
+    }
+}
+
 /// Fast 16-bit fixed-point bilinear downsampler over packed 32bpp BGRA frames.
 pub fn downscale_bgra_bilinear(
     src: &[u8],
@@ -699,24 +726,33 @@ pub fn downscale_bgra_bilinear(
     dst_h: u32,
 ) {
     let sw = src_w as usize;
+    let dw = dst_w as usize;
+    if sw == 0 || src_h == 0 || dw == 0 || dst_h == 0 {
+        return;
+    }
+    let mut lut = Vec::new();
+    fill_x_lut(&mut lut, sw, dw);
+    scale_pitched_bgra_with_lut(src, sw * 4, src_h, &lut, dst, dst_w, dst_h);
+}
+
+fn scale_pitched_bgra_with_lut(
+    src: &[u8],
+    src_stride: usize,
+    src_h: u32,
+    x_coords: &[(usize, usize, u32)],
+    dst: &mut [u8],
+    dst_w: u32,
+    dst_h: u32,
+) {
     let sh = src_h as usize;
     let dw = dst_w as usize;
     let dh = dst_h as usize;
-    let src_stride = sw * 4;
     let dst_stride = dw * 4;
-    if src.len() < sh * src_stride || dst.len() < dh * dst_stride || dw == 0 || dh == 0 {
+    if sh == 0 || dw == 0 || dh == 0 || x_coords.len() != dw
+        || src.len() < sh * src_stride || dst.len() < dh * dst_stride
+    {
         return;
     }
-
-    let x_coords: Vec<(usize, usize, u32)> = (0..dw)
-        .map(|x| {
-            let fx = ((x as u64) * ((sw - 1) as u64) * 256) / (dw.max(2) - 1) as u64;
-            let x0 = (fx >> 8) as usize;
-            let x1 = (x0 + 1).min(sw - 1);
-            let wx = (fx & 0xff) as u32;
-            (x0 * 4, x1 * 4, wx)
-        })
-        .collect();
 
     for y in 0..dh {
         let fy = ((y as u64) * ((sh - 1) as u64) * 256) / (dh.max(2) - 1) as u64;
@@ -1133,6 +1169,20 @@ mod tests {
         let mut dst = vec![0u8; 8];
         downscale_bgra_bilinear(&src, 4, 2, &mut dst, 2, 1);
         assert_eq!(dst, vec![255u8; 8]);
+    }
+
+    #[test]
+    fn cached_desktop_skips_pitch_padding_and_handles_resize() {
+        let mut scaled = ScaledDesktop::default();
+        let mut rows = vec![99u8; 32];
+        rows[..12].fill(10);
+        rows[16..28].fill(20);
+        scaled.update(&rows, 16, 3, 2, 3, 2);
+        assert_eq!(&scaled.pixels[..12], &[10; 12]);
+        assert_eq!(&scaled.pixels[12..], &[20; 12]);
+        scaled.update(&rows, 16, 3, 2, 2, 2);
+        assert_eq!(scaled.size, (2, 2));
+        assert_eq!(scaled.pixels, [10, 10, 10, 255, 10, 10, 10, 255, 20, 20, 20, 255, 20, 20, 20, 255]);
     }
 
     #[test]

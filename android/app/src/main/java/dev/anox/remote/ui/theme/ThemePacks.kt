@@ -275,8 +275,8 @@ object ThemeCatalog {
             light = PackSource(0xFFFBF9F4, 0xFF1C1917, 0xFF44403C, 0xFF57534E, 0xFF4D6547),
         ),
         ThemePack.Forest to DualPackSource(
-            dark = PackSource(0xFF0F1A14, 0xFFDCE8DD, 0xFF6FCF97, 0xFFA3E635, 0xFF9ACFB5),
-            light = PackSource(0xFFF3F8F3, 0xFF17301F, 0xFF1F7A45, 0xFF3F6212, 0xFF3A656B),
+            dark = PackSource(0xFF0D1513, 0xFFE5EFEB, 0xFF78D7A8, 0xFF9EC9DA, 0xFF9ACFB5),
+            light = PackSource(0xFFF4F8F6, 0xFF142B22, 0xFF146B47, 0xFF345E73, 0xFF3A656B),
         ),
         ThemePack.Ocean to DualPackSource(
             dark = PackSource(0xFF0A1929, 0xFFD7E6F5, 0xFF4FC3F7, 0xFF80CBC4, 0xFFC5C3EC),
