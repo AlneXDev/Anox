@@ -204,23 +204,16 @@ fun Modifier.anoxSurface(
     val drawFloatingShadow = allowShadow && !nested && !pressed &&
         (role == SurfaceRoleKind.Floating || role == SurfaceRoleKind.Modal) &&
         (style == SurfaceStyle.Glass || style == SurfaceStyle.Soft)
-    val drawContentShadow = allowShadow && !nested && !pressed && role == SurfaceRoleKind.Content &&
-        (style == SurfaceStyle.Glass || style == SurfaceStyle.Soft)
 
-    val gaussianShadow = when {
-        drawFloatingShadow -> ComposeShadow(
-            radius = 28.dp,
-            color = Color.Black.copy(alpha = if (darkTheme) (if (style == SurfaceStyle.Glass) 0.44f else 0.26f) else 0.16f),
+    val gaussianShadow = if (drawFloatingShadow) {
+        ComposeShadow(
+            radius = 24.dp,
+            color = Color.Black.copy(alpha = if (darkTheme) (if (style == SurfaceStyle.Glass) 0.40f else 0.24f) else 0.14f),
             spread = (-6).dp,
-            offset = DpOffset(0.dp, 12.dp),
+            offset = DpOffset(0.dp, 10.dp),
         )
-        drawContentShadow -> ComposeShadow(
-            radius = 20.dp,
-            color = Color.Black.copy(alpha = if (darkTheme) (if (style == SurfaceStyle.Glass) 0.24f else 0.14f) else 0.09f),
-            spread = (-6).dp,
-            offset = DpOffset(0.dp, 7.dp),
-        )
-        else -> null
+    } else {
+        null
     }
 
     val positioned = if (canFrost) {

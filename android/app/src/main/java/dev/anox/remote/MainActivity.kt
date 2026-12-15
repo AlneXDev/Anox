@@ -26,6 +26,8 @@ import dev.anox.remote.net.TrustedDevices
 import dev.anox.remote.ui.onboarding.SplashOverlay
 import dev.anox.remote.ui.system.AppSettings
 import dev.anox.remote.ui.theme.AnoxTheme
+import dev.anox.remote.ui.theme.LauncherIconVariant
+import dev.anox.remote.ui.theme.applyLauncherIcon
 import dev.anox.remote.ui.touchpad.TouchpadScreen
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.launch
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private val client = AnoxClient()
     private val hwVolSeq = AtomicInteger(20_000)
     private var hardwareVolumeEnabled = true
+    private var desiredLauncherIcon: LauncherIconVariant = LauncherIconVariant.Flux
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Anox)
@@ -49,6 +52,7 @@ class MainActivity : ComponentActivity() {
             var orientationOverride by remember { mutableStateOf<Int?>(null) }
             hardwareVolumeEnabled = appSettings.hardwareVolumeButtons
             client.autoReconnect = appSettings.autoReconnect
+            desiredLauncherIcon = appSettings.launcherIcon
 
             LaunchedEffect(appSettings.keepScreenOn) {
                 if (appSettings.keepScreenOn) {
@@ -151,6 +155,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onStop() {
+        applyLauncherIcon(applicationContext, desiredLauncherIcon)
+        super.onStop()
     }
 
     override fun onDestroy() {

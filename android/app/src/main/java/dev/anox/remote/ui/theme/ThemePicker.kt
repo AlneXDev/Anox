@@ -38,6 +38,7 @@ import dev.anox.remote.ui.controls.AnoxPillChip
 import dev.anox.remote.ui.controls.AnoxSectionCard
 import dev.anox.remote.ui.controls.AnoxSwitch
 import dev.anox.remote.ui.controls.SectionLabel
+import dev.anox.remote.ui.icons.AnoxLogoMark
 
 enum class AppearanceGroupTab(val label: String) {
     Colours("Colours"),
@@ -73,6 +74,7 @@ fun LazyListScope.themeAppearanceItems(
     liveIntensity: LiveIntensity,
     textSize: AppTextSize,
     motionLevel: MotionLevel,
+    launcherIcon: LauncherIconVariant,
     haptics: Tactile,
     onThemeModeChange: (ThemeMode) -> Unit,
     onThemePackChange: (ThemePack) -> Unit,
@@ -87,6 +89,7 @@ fun LazyListScope.themeAppearanceItems(
     onLiveIntensityChange: (LiveIntensity) -> Unit,
     onTextSizeChange: (AppTextSize) -> Unit,
     onMotionLevelChange: (MotionLevel) -> Unit,
+    onLauncherIconChange: (LauncherIconVariant) -> Unit,
 ) {
     val availablePacks = ThemePack.entries.filter { pack ->
         pack != ThemePack.Dynamic || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -340,6 +343,86 @@ fun LazyListScope.themeAppearanceItems(
                                     }
                                 }
                                 repeat(4 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "app_icon_grid") {
+                val iconRows = remember { LauncherIconVariant.entries.chunked(5) }
+                Column(verticalArrangement = Arrangement.spacedBy(AnoxSpace.sm)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionLabel("App icon")
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = "${launcherIcon.label} · applies on exit",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AnoxColor.Accent,
+                        )
+                    }
+                    AnoxSectionCard {
+                        iconRows.forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(AnoxSpace.xs),
+                            ) {
+                                row.forEach { variant ->
+                                    val selected = variant == launcherIcon
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) {
+                                                if (!selected) {
+                                                    haptics.key()
+                                                    onLauncherIconChange(variant)
+                                                }
+                                            }
+                                            .padding(vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .then(
+                                                    if (selected) {
+                                                        Modifier
+                                                            .border(2.dp, AnoxColor.Accent, RoundedCornerShape(13.dp))
+                                                            .padding(3.dp)
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                )
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(Color(0xFFF6F8FA))
+                                                .border(0.75.dp, Color(0x26000000), RoundedCornerShape(11.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            AnoxLogoMark(
+                                                accent = variant.startColor,
+                                                partner = variant.endColor,
+                                                size = 24.dp,
+                                                liquid = false,
+                                            )
+                                        }
+                                        Text(
+                                            text = variant.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            ),
+                                            color = if (selected) AnoxColor.Accent else AnoxColor.TextSecondary,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                repeat(5 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                             }
                         }
                     }

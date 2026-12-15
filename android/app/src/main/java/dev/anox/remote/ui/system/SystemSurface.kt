@@ -389,6 +389,7 @@ fun SystemSurface(
                         liveIntensity = appSettings.liveIntensity,
                         textSize = appSettings.textSize,
                         motionLevel = appSettings.motionLevel,
+                        launcherIcon = appSettings.launcherIcon,
                         haptics = haptics,
                         onThemeModeChange = { mode ->
                             onAppSettingsChange(
@@ -423,6 +424,9 @@ fun SystemSurface(
                                     reducedMotion = level == dev.anox.remote.ui.theme.MotionLevel.Off,
                                 ),
                             )
+                        },
+                        onLauncherIconChange = { icon ->
+                            onAppSettingsChange(appSettings.copy(launcherIcon = icon))
                         },
                     )
                 }

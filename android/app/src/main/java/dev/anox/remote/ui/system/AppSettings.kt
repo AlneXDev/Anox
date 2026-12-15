@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import dev.anox.remote.ui.theme.AppTextSize
 import dev.anox.remote.ui.theme.CornerStyle
 import dev.anox.remote.ui.theme.GlassLookStyle
+import dev.anox.remote.ui.theme.LauncherIconVariant
 import dev.anox.remote.ui.theme.LiveBackgroundStyle
 import dev.anox.remote.ui.theme.LiveIntensity
 import dev.anox.remote.ui.theme.MotionLevel
@@ -39,6 +40,7 @@ data class AppSettings(
     val reducedMotion: Boolean = false,
     val onboardingDone: Boolean = false,
     val appIconStyle: AppIconStyle = AppIconStyle.RealIcons,
+    val launcherIcon: LauncherIconVariant = LauncherIconVariant.Flux,
 ) {
     fun save(prefs: SharedPreferences) {
         prefs.edit().apply {
@@ -66,6 +68,7 @@ data class AppSettings(
             putBoolean(PREF_REDUCED_MOTION, reducedMotion || motionLevel == MotionLevel.Off)
             putBoolean(PREF_ONBOARDING_DONE, onboardingDone)
             putString(PREF_APP_ICON_STYLE, appIconStyle.id)
+            putString(PREF_LAUNCHER_ICON, launcherIcon.id)
         }.apply()
     }
 
@@ -95,6 +98,7 @@ data class AppSettings(
         private const val PREF_REDUCED_MOTION = "app.reduced_motion"
         private const val PREF_ONBOARDING_DONE = "app.onboarding_done"
         private const val PREF_APP_ICON_STYLE = "app.icon_style"
+        private const val PREF_LAUNCHER_ICON = "app.launcher_icon"
 
         fun load(prefs: SharedPreferences): AppSettings {
             val reducedLegacy = prefs.getBoolean(PREF_REDUCED_MOTION, false)
@@ -139,6 +143,7 @@ data class AppSettings(
                 reducedMotion = reducedLegacy,
                 onboardingDone = prefs.getBoolean(PREF_ONBOARDING_DONE, false),
                 appIconStyle = AppIconStyle.fromId(prefs.getString(PREF_APP_ICON_STYLE, null)),
+                launcherIcon = LauncherIconVariant.fromId(prefs.getString(PREF_LAUNCHER_ICON, null)),
             )
         }
     }

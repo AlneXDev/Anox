@@ -106,7 +106,7 @@ fun Modifier.recordGlassBackdrop(
     state: AnoxBackdropState?,
     isChromeBackdrop: Boolean,
     blurSigmaDp: Float = 14f,
-    version: Long = -1L,
+    versionProvider: () -> Long = { -1L },
 ): Modifier {
     if (state == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !AnoxStyle.isGlass) {
         return this
@@ -148,6 +148,7 @@ fun Modifier.recordGlassBackdrop(
                 max(1, size.width.roundToInt()),
                 max(1, size.height.roundToInt()),
             )
+            val version = versionProvider()
             val publishedLayer = if (isChromeBackdrop) state.chromeFrostedLayer else state.bgFrostedLayer
             val upToDate = version >= 0L &&
                 cache.version == version &&

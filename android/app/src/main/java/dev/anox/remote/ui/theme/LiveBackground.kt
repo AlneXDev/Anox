@@ -125,8 +125,6 @@ fun LiveBackgroundLayer(
         }
     }
 
-    val backdropVersion = configTracker.generation * 1_000_000L + (animTick / 8L)
-
     LiveBackgroundShaderSurface(
         look = look,
         intensity = intensity.factor,
@@ -145,7 +143,7 @@ fun LiveBackgroundLayer(
                 state = LocalAnoxGlassBackdrop.current,
                 isChromeBackdrop = false,
                 blurSigmaDp = 16f,
-                version = backdropVersion,
+                versionProvider = { configTracker.generation * 1_000_000L + (animTick / 8L) },
             ),
     )
 }
@@ -174,7 +172,7 @@ fun LiveBackgroundThumbnail(
         glow = glow,
         ink = tokens.textPrimary,
         density = density,
-        scaleFactor = 0.65f,
+        scaleFactor = 0.45f,
         timeProvider = { STILL_SECONDS },
         modifier = modifier,
     )
