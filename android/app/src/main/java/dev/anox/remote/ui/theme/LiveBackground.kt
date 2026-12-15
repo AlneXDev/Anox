@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -197,7 +198,11 @@ private fun LiveBackgroundShaderSurface(
         val shader = remember(look) {
             RuntimeShader(fullShaderSource(look))
         }
-        val shaderLayer = rememberGraphicsLayer()
+        // Rasterize at targetSize before upscaling. Replaying the shader into a scaled
+        // canvas would still evaluate it across the full screen on every redraw.
+        val shaderLayer = rememberGraphicsLayer().apply {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
         val cache = remember(look) { ShaderRenderCache() }
         val snapDensity = LocalDensity.current
         val layoutDirection = LocalLayoutDirection.current

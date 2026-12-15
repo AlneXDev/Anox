@@ -91,6 +91,7 @@ import dev.anox.remote.ui.icons.EyeIcon
 import dev.anox.remote.ui.icons.FullscreenIcon
 import dev.anox.remote.ui.icons.KeysSurfaceIcon
 import dev.anox.remote.ui.icons.RotateScreenIcon
+import dev.anox.remote.ui.icons.ScreenSurfaceIcon
 import dev.anox.remote.ui.keyboard.TextSync
 import dev.anox.remote.ui.keys.Keys
 import dev.anox.remote.ui.theme.AnoxColor
@@ -190,7 +191,23 @@ fun ScreenSurface(
     val expectedMonitor = selectedMonitor.coerceIn(0, monitors.lastIndex.coerceAtLeast(0))
     var frameSize by remember(client, shouldStream, expectedMonitor) { mutableStateOf(IntSize.Zero) }
     val hasFrame = frameSize != IntSize.Zero
+    val currentFrameSize by rememberUpdatedState(frameSize)
     val meter = remember(client, shouldStream, expectedMonitor, streamQuality) { StreamMeter() }
+    var reduced by remember(meter) { mutableStateOf(false) }
+    var interacting by remember { mutableStateOf(false) }
+    val profile = if (reduced) StreamQuality.Lite else streamQuality
+
+    // Keep the sampling window independent of toolbar visibility. A stream restart releases
+    // held mouse buttons on the host, so defer automatic changes while touching the display.
+    LaunchedEffect(meter) {
+        if (!shouldStream) return@LaunchedEffect
+        val pacing = StreamPacing()
+        meter.measure { fps ->
+            if (streamQuality == StreamQuality.Fast) {
+                reduced = pacing.sample(fps, client.latencyMs.value, interacting)
+            }
+        }
+    }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var zoomOffset by remember { mutableStateOf(Offset.Zero) }
@@ -267,16 +284,18 @@ fun ScreenSurface(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(client, shouldStream, expectedMonitor, streamQuality) {
+    LaunchedEffect(client, shouldStream, expectedMonitor, streamQuality, profile) {
         if (!shouldStream) return@LaunchedEffect
         client.startScreenStream(
             monitorIndex = expectedMonitor,
-            maxWidth = streamQuality.maxWidth,
-            quality = streamQuality.quality,
-            fps = streamQuality.fps,
+            maxWidth = profile.maxWidth,
+            quality = profile.quality,
+            fps = profile.fps,
         )
         // Keep the previous image visible while switching quality on the same monitor.
-        val first = client.screenFrame.filterNotNull().first { it.monitorIndex == expectedMonitor }
+        val first = client.screenFrame.filterNotNull().first {
+            it.monitorIndex == expectedMonitor && it.width > 0 && it.height > 0
+        }
         frameSize = IntSize(first.width, first.height)
     }
 
@@ -311,7 +330,7 @@ fun ScreenSurface(
         }
     }
 
-    fun imageBoundsInContainer(): Rect = screenBounds(containerSize, frameSize, scaleMode)
+    fun imageBoundsInContainer(): Rect = screenBounds(containerSize, currentFrameSize, scaleMode)
 
     fun clampOffset(offset: Offset, scale: Float): Offset {
         val cw = containerSize.width.toFloat()
@@ -343,7 +362,6 @@ fun ScreenSurface(
     }
 
     val currentInputMode by rememberUpdatedState(inputMode)
-    val currentMonitor by rememberUpdatedState(expectedMonitor)
     val currentConnected by rememberUpdatedState(connected)
     val currentEyeVisible by rememberUpdatedState(eyeVisible)
     val currentTouchReady by rememberUpdatedState(shouldStream && hasFrame)
@@ -381,9 +399,10 @@ fun ScreenSurface(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ToolbarAction(
-                        label = if (eyeVisible) "Hide" else "Show",
+                        label = "",
                         active = eyeVisible,
-                        leadingIcon = { tint -> EyeIcon(open = eyeVisible, tint = tint, size = 14.dp) },
+                        description = if (eyeVisible) "Hide screen" else "Show screen",
+                        leadingIcon = { tint -> EyeIcon(open = eyeVisible, tint = tint, size = 16.dp) },
                         onClick = {
                             haptics.key()
                             eyeVisible = !eyeVisible
@@ -391,8 +410,10 @@ fun ScreenSurface(
                     )
                     if (monitors.size > 1) {
                         ToolbarAction(
-                            label = "D${selectedMonitor + 1}/${monitors.size}",
+                            label = "${expectedMonitor + 1}/${monitors.size}",
                             active = false,
+                            description = "Switch display",
+                            leadingIcon = { tint -> ScreenSurfaceIcon(tint = tint, size = 16.dp) },
                             onClick = {
                                 haptics.key()
                                 selectedMonitor = (selectedMonitor + 1) % monitors.size
@@ -402,7 +423,8 @@ fun ScreenSurface(
                         )
                     }
                     ToolbarAction(
-                        label = streamQuality.label,
+                        label = if (reduced) "Fast ↓" else streamQuality.label,
+                        description = if (reduced) "Fast, reduced bandwidth" else "Stream quality, ${streamQuality.label}",
                         active = streamQuality == StreamQuality.Hd,
                         onClick = {
                             haptics.key()
@@ -498,7 +520,10 @@ fun ScreenSurface(
                             }
                         }
                     } else {
-                        Modifier.pointerInput(client, haptics, scrollEngine, scaleMode) {
+                        Modifier.pointerInput(
+                            client, haptics, scrollEngine, scaleMode, inputMode, expectedMonitor, shouldStream, connected,
+                        ) {
+                            val currentMonitor = expectedMonitor
                             val tapSlop = 10.dp.toPx()
                             val scrollSlop = 10.dp.toPx()
                             val pinchSlop = 22.dp.toPx()
@@ -546,212 +571,220 @@ fun ScreenSurface(
                                     }
                                 }
 
-                                while (true) {
-                                    val ev = awaitPointerEvent(PointerEventPass.Main)
-                                    val nowMs = SystemClock.uptimeMillis()
-                                    for (c in ev.changes) {
-                                        if (c.pressed) {
-                                            if (!down.containsKey(c.id)) {
-                                                down[c.id] = c.position
-                                                maxPointers = maxOf(maxPointers, down.size)
-                                                if (down.size == 1 && maxPointers == 1) {
-                                                    scrollEngine.stop()
-                                                    anchor = c.position
-                                                    lastPos = c.position
-                                                    travelled = 0f
-                                                    dragging = false
-                                                    longPressed = false
-                                                    twoFingerKind = 0
-                                                    scrollVelocity = 0f
+                                try {
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                                        interacting = ev.changes.any { it.pressed }
+                                        val nowMs = SystemClock.uptimeMillis()
+                                        for (c in ev.changes) {
+                                            if (c.pressed) {
+                                                if (!down.containsKey(c.id)) {
+                                                    down[c.id] = c.position
+                                                    maxPointers = maxOf(maxPointers, down.size)
+                                                    if (down.size == 1 && maxPointers == 1) {
+                                                        scrollEngine.stop()
+                                                        anchor = c.position
+                                                        lastPos = c.position
+                                                        travelled = 0f
+                                                        dragging = false
+                                                        longPressed = false
+                                                        twoFingerKind = 0
+                                                        scrollVelocity = 0f
 
-                                                    // Double-tap-and-drag in Pad mode
-                                                    val prevTapPos = lastTapUpPos
-                                                    if (
-                                                        currentInputMode == ScreenInputMode.Trackpad &&
-                                                        currentConnected &&
-                                                        prevTapPos != null &&
-                                                        (nowMs - lastTapUpAt) <= 260L &&
-                                                        (c.position - prevTapPos).getDistance() <= doubleTapSlop
-                                                    ) {
-                                                        lastTapUpAt = 0L
-                                                        padDragButtonDown = true
-                                                        haptics.click()
-                                                        client.buttonDown(AnoxClient.MouseButton.Left)
-                                                    } else if (
-                                                        currentInputMode == ScreenInputMode.Touch &&
-                                                        currentTouchReady
-                                                    ) {
-                                                        val startPos = c.position
-                                                        cancelLongPress()
-                                                        longPressJob = scope.launch {
-                                                            delay(420L)
-                                                            if (down.size == 1 && !dragging && travelled <= tapSlop && !longPressed) {
-                                                                longPressed = true
-                                                                val (nx, ny) = normAtScreenPos(startPos)
-                                                                tapMarker = startPos
-                                                                haptics.secondaryClick()
-                                                                client.sendScreenTouch(currentMonitor, nx, ny, "right_tap")
+                                                        // Double-tap-and-drag in Pad mode
+                                                        val prevTapPos = lastTapUpPos
+                                                        if (
+                                                            currentInputMode == ScreenInputMode.Trackpad &&
+                                                            currentConnected &&
+                                                            prevTapPos != null &&
+                                                            (nowMs - lastTapUpAt) <= 260L &&
+                                                            (c.position - prevTapPos).getDistance() <= doubleTapSlop
+                                                        ) {
+                                                            lastTapUpAt = 0L
+                                                            padDragButtonDown = true
+                                                            haptics.click()
+                                                            client.buttonDown(AnoxClient.MouseButton.Left)
+                                                        } else if (
+                                                            currentInputMode == ScreenInputMode.Touch &&
+                                                            currentTouchReady
+                                                        ) {
+                                                            val startPos = c.position
+                                                            cancelLongPress()
+                                                            longPressJob = scope.launch {
+                                                                delay(420L)
+                                                                if (down.size == 1 && !dragging && travelled <= tapSlop && !longPressed) {
+                                                                    longPressed = true
+                                                                    val (nx, ny) = normAtScreenPos(startPos)
+                                                                    tapMarker = startPos
+                                                                    haptics.secondaryClick()
+                                                                    client.sendScreenTouch(currentMonitor, nx, ny, "right_tap")
+                                                                }
                                                             }
                                                         }
+                                                    } else if (down.size >= 2) {
+                                                        cancelLongPress()
+                                                        releasePadDragIfHeld()
+                                                        releaseTouchDragIfHeld(lastPos ?: anchor)
+                                                        val pts = down.values.toList()
+                                                        val centroid = (pts[0] + pts[1]) * 0.5f
+                                                        lastPos = centroid
+                                                        anchor = centroid
+                                                        travelled = 0f
+                                                        twoFingerKind = 0
+                                                        val span = (pts[0] - pts[1]).getDistance()
+                                                        pinchStartSpan = span
+                                                        lastSpan = span
+                                                        lastScrollAt = nowMs
                                                     }
-                                                } else if (down.size >= 2) {
-                                                    cancelLongPress()
-                                                    releasePadDragIfHeld()
-                                                    releaseTouchDragIfHeld(lastPos ?: anchor)
-                                                    val pts = down.values.toList()
-                                                    val centroid = (pts[0] + pts[1]) * 0.5f
-                                                    lastPos = centroid
-                                                    anchor = centroid
-                                                    travelled = 0f
-                                                    twoFingerKind = 0
-                                                    val span = (pts[0] - pts[1]).getDistance()
-                                                    pinchStartSpan = span
-                                                    lastSpan = span
-                                                    lastScrollAt = nowMs
+                                                } else {
+                                                    // CRITICAL: update moving finger coordinates on every event frame!
+                                                    down[c.id] = c.position
                                                 }
+                                                c.consume()
                                             } else {
-                                                // CRITICAL: update moving finger coordinates on every event frame!
-                                                down[c.id] = c.position
+                                                down.remove(c.id)
+                                                if (down.size == 1) {
+                                                    lastPos = down.values.first()
+                                                }
+                                                c.consume()
                                             }
-                                            c.consume()
-                                        } else {
-                                            down.remove(c.id)
-                                            if (down.size == 1) {
-                                                lastPos = down.values.first()
-                                            }
-                                            c.consume()
                                         }
-                                    }
 
-                                    if (!currentConnected) {
+                                        if (!currentConnected) {
+                                            if (down.isEmpty()) {
+                                                cancelLongPress()
+                                                releasePadDragIfHeld()
+                                                dragging = false
+                                                maxPointers = 0
+                                            }
+                                            continue
+                                        }
+
                                         if (down.isEmpty()) {
                                             cancelLongPress()
+                                            val wasPadDrag = padDragButtonDown
+                                            val wasTouchDrag = dragging
                                             releasePadDragIfHeld()
+                                            releaseTouchDragIfHeld(lastPos ?: anchor)
+                                            if (twoFingerKind == 1) {
+                                                scrollEngine.startFling(scrollVelocity)
+                                            } else if (currentInputMode == ScreenInputMode.Touch && currentTouchReady && !wasTouchDrag) {
+                                                val p = lastPos
+                                                if (maxPointers == 1 && travelled <= tapSlop && !longPressed && p != null) {
+                                                    val (nx, ny) = normAtScreenPos(p)
+                                                    tapMarker = p
+                                                    haptics.click()
+                                                    client.sendScreenTouch(currentMonitor, nx, ny, "tap")
+                                                } else if (maxPointers == 2 && twoFingerKind == 0 && travelled <= tapSlop && p != null) {
+                                                    val (nx, ny) = normAtScreenPos(p)
+                                                    tapMarker = p
+                                                    haptics.secondaryClick()
+                                                    client.sendScreenTouch(currentMonitor, nx, ny, "right_tap")
+                                                }
+                                            } else if (currentInputMode == ScreenInputMode.Trackpad && !wasPadDrag) {
+                                                if (maxPointers == 1 && travelled <= tapSlop) {
+                                                    anchor?.let { tapMarker = it }
+                                                    haptics.click()
+                                                    client.click()
+                                                    if (currentEyeVisible) {
+                                                        client.sendScreenTouch(currentMonitor, 0f, 0f, "probe")
+                                                    }
+                                                    lastTapUpAt = nowMs
+                                                    lastTapUpPos = anchor
+                                                } else if (maxPointers == 2 && twoFingerKind == 0 && travelled <= tapSlop) {
+                                                    lastPos?.let { tapMarker = it }
+                                                    haptics.secondaryClick()
+                                                    client.rightClick()
+                                                    lastTapUpAt = 0L
+                                                } else {
+                                                    lastTapUpAt = 0L
+                                                }
+                                            }
+                                            anchor = null
+                                            lastPos = null
                                             dragging = false
                                             maxPointers = 0
+                                            twoFingerKind = 0
+                                            continue
                                         }
-                                        continue
-                                    }
 
-                                    if (down.isEmpty()) {
-                                        cancelLongPress()
-                                        val wasPadDrag = padDragButtonDown
-                                        val wasTouchDrag = dragging
-                                        releasePadDragIfHeld()
-                                        releaseTouchDragIfHeld(lastPos ?: anchor)
-                                        if (twoFingerKind == 1) {
-                                            scrollEngine.startFling(scrollVelocity)
-                                        } else if (currentInputMode == ScreenInputMode.Touch && currentTouchReady && !wasTouchDrag) {
-                                            val p = lastPos
-                                            if (maxPointers == 1 && travelled <= tapSlop && !longPressed && p != null) {
-                                                val (nx, ny) = normAtScreenPos(p)
-                                                tapMarker = p
-                                                haptics.click()
-                                                client.sendScreenTouch(currentMonitor, nx, ny, "tap")
-                                            } else if (maxPointers == 2 && twoFingerKind == 0 && travelled <= tapSlop && p != null) {
-                                                val (nx, ny) = normAtScreenPos(p)
-                                                tapMarker = p
-                                                haptics.secondaryClick()
-                                                client.sendScreenTouch(currentMonitor, nx, ny, "right_tap")
+                                        if (down.size == 1 && maxPointers == 1) {
+                                            val pos = down.values.first()
+                                            val prev = lastPos ?: pos
+                                            val delta = pos - prev
+                                            lastPos = pos
+                                            anchor?.let { a ->
+                                                travelled = maxOf(travelled, hypot(pos.x - a.x, pos.y - a.y))
                                             }
-                                        } else if (currentInputMode == ScreenInputMode.Trackpad && !wasPadDrag) {
-                                            if (maxPointers == 1 && travelled <= tapSlop) {
-                                                anchor?.let { tapMarker = it }
-                                                haptics.click()
-                                                client.click()
-                                                if (currentEyeVisible) {
-                                                    client.sendScreenTouch(currentMonitor, 0f, 0f, "probe")
+                                            if (travelled > tapSlop) cancelLongPress()
+
+                                            if (currentInputMode == ScreenInputMode.Touch && currentTouchReady) {
+                                                if (!dragging && travelled > tapSlop && !longPressed) {
+                                                    dragging = true
+                                                    val (nx, ny) = normAtScreenPos(pos)
+                                                    haptics.contact()
+                                                    client.sendScreenTouch(currentMonitor, nx, ny, "down")
+                                                    lastMoveSentAt = nowMs
+                                                } else if (dragging && (nowMs - lastMoveSentAt >= 12L)) {
+                                                    val (nx, ny) = normAtScreenPos(pos)
+                                                    client.sendScreenTouch(currentMonitor, nx, ny, "move")
+                                                    lastMoveSentAt = nowMs
                                                 }
-                                                lastTapUpAt = nowMs
-                                                lastTapUpPos = anchor
-                                            } else if (maxPointers == 2 && twoFingerKind == 0 && travelled <= tapSlop) {
-                                                lastPos?.let { tapMarker = it }
-                                                haptics.secondaryClick()
-                                                client.rightClick()
-                                                lastTapUpAt = 0L
-                                            } else {
-                                                lastTapUpAt = 0L
-                                            }
-                                        }
-                                        anchor = null
-                                        lastPos = null
-                                        dragging = false
-                                        maxPointers = 0
-                                        twoFingerKind = 0
-                                        continue
-                                    }
-
-                                    if (down.size == 1 && maxPointers == 1) {
-                                        val pos = down.values.first()
-                                        val prev = lastPos ?: pos
-                                        val delta = pos - prev
-                                        lastPos = pos
-                                        anchor?.let { a ->
-                                            travelled = maxOf(travelled, hypot(pos.x - a.x, pos.y - a.y))
-                                        }
-                                        if (travelled > tapSlop) cancelLongPress()
-
-                                        if (currentInputMode == ScreenInputMode.Touch && currentTouchReady) {
-                                            if (!dragging && travelled > tapSlop && !longPressed) {
-                                                dragging = true
-                                                val (nx, ny) = normAtScreenPos(pos)
-                                                haptics.contact()
-                                                client.sendScreenTouch(currentMonitor, nx, ny, "down")
-                                                lastMoveSentAt = nowMs
-                                            } else if (dragging && (nowMs - lastMoveSentAt >= 12L)) {
-                                                val (nx, ny) = normAtScreenPos(pos)
-                                                client.sendScreenTouch(currentMonitor, nx, ny, "move")
-                                                lastMoveSentAt = nowMs
-                                            }
-                                        } else if (currentInputMode == ScreenInputMode.Trackpad) {
-                                            if (delta != Offset.Zero) {
-                                                val dist = hypot(delta.x, delta.y)
-                                                val gain = 2.5f + (dist * 0.055f).coerceAtMost(2.5f)
-                                                client.move(delta.x * gain, delta.y * gain)
-                                            }
-                                        }
-                                    } else if (down.size == 2) {
-                                        val pts = down.values.toList()
-                                        val centroid = (pts[0] + pts[1]) * 0.5f
-                                        val prev = lastPos ?: centroid
-                                        val span = (pts[0] - pts[1]).getDistance()
-                                        anchor?.let { a ->
-                                            travelled = maxOf(travelled, hypot(centroid.x - a.x, centroid.y - a.y))
-                                        }
-
-                                        var justClassifiedScroll = false
-                                        if (twoFingerKind == 0) {
-                                            val spanDelta = abs(span - pinchStartSpan)
-                                            if (currentEyeVisible && spanDelta > pinchSlop && spanDelta > travelled * 1.1f) {
-                                                twoFingerKind = 2
-                                            } else if (travelled > scrollSlop) {
-                                                twoFingerKind = 1
-                                                lastScrollAt = nowMs
-                                                justClassifiedScroll = true
-                                            }
-                                        }
-
-                                        when (twoFingerKind) {
-                                            1 -> {
-                                                scrollEngine.drag(prev.y, centroid.y)
-                                                if (!justClassifiedScroll) {
-                                                    val dt = (nowMs - lastScrollAt).coerceAtLeast(1L)
-                                                    val inst = (centroid.y - prev.y) * 1000f / dt
-                                                    scrollVelocity = if (scrollVelocity == 0f) inst else scrollVelocity * 0.65f + inst * 0.35f
+                                            } else if (currentInputMode == ScreenInputMode.Trackpad) {
+                                                if (delta != Offset.Zero) {
+                                                    val dist = hypot(delta.x, delta.y)
+                                                    val gain = 2.5f + (dist * 0.055f).coerceAtMost(2.5f)
+                                                    client.move(delta.x * gain, delta.y * gain)
                                                 }
-                                                lastScrollAt = nowMs
                                             }
-                                            2 -> {
-                                                val factor = if (lastSpan > 1f) span / lastSpan else 1f
-                                                val nextScale = (zoomScale * factor).coerceIn(1f, 4f)
-                                                val panDelta = centroid - prev
-                                                zoomOffset = clampOffset(zoomOffset + panDelta, nextScale)
-                                                zoomScale = nextScale
+                                        } else if (down.size == 2) {
+                                            val pts = down.values.toList()
+                                            val centroid = (pts[0] + pts[1]) * 0.5f
+                                            val prev = lastPos ?: centroid
+                                            val span = (pts[0] - pts[1]).getDistance()
+                                            anchor?.let { a ->
+                                                travelled = maxOf(travelled, hypot(centroid.x - a.x, centroid.y - a.y))
                                             }
+
+                                            var justClassifiedScroll = false
+                                            if (twoFingerKind == 0) {
+                                                val spanDelta = abs(span - pinchStartSpan)
+                                                if (currentEyeVisible && spanDelta > pinchSlop && spanDelta > travelled * 1.1f) {
+                                                    twoFingerKind = 2
+                                                } else if (travelled > scrollSlop) {
+                                                    twoFingerKind = 1
+                                                    lastScrollAt = nowMs
+                                                    justClassifiedScroll = true
+                                                }
+                                            }
+
+                                            when (twoFingerKind) {
+                                                1 -> {
+                                                    scrollEngine.drag(prev.y, centroid.y)
+                                                    if (!justClassifiedScroll) {
+                                                        val dt = (nowMs - lastScrollAt).coerceAtLeast(1L)
+                                                        val inst = (centroid.y - prev.y) * 1000f / dt
+                                                        scrollVelocity = if (scrollVelocity == 0f) inst else scrollVelocity * 0.65f + inst * 0.35f
+                                                    }
+                                                    lastScrollAt = nowMs
+                                                }
+                                                2 -> {
+                                                    val factor = if (lastSpan > 1f) span / lastSpan else 1f
+                                                    val nextScale = (zoomScale * factor).coerceIn(1f, 4f)
+                                                    val panDelta = centroid - prev
+                                                    zoomOffset = clampOffset(zoomOffset + panDelta, nextScale)
+                                                    zoomScale = nextScale
+                                                }
+                                            }
+                                            lastPos = centroid
+                                            lastSpan = span
                                         }
-                                        lastPos = centroid
-                                        lastSpan = span
                                     }
+                                } finally {
+                                    interacting = false
+                                    cancelLongPress()
+                                    releasePadDragIfHeld()
+                                    releaseTouchDragIfHeld(lastPos ?: anchor)
                                 }
                             }
                         }
@@ -772,7 +805,8 @@ fun ScreenSurface(
                 !eyeVisible -> {
                     ScreenPlaceholder(
                         eyeOpen = false,
-                        title = "Screen hidden",
+                        title = "Display ${expectedMonitor + 1}",
+                        resolution = monitors.getOrNull(expectedMonitor)?.let { "${it.width} × ${it.height}" },
                         haptics = haptics,
                         actionLabel = "Show screen",
                         onAction = { eyeVisible = true },
@@ -947,6 +981,7 @@ fun ScreenSurface(
 private fun ScreenPlaceholder(
     eyeOpen: Boolean,
     title: String,
+    resolution: String? = null,
     haptics: Tactile,
     actionLabel: String?,
     onAction: (() -> Unit)?,
@@ -971,7 +1006,8 @@ private fun ScreenPlaceholder(
                 .border(0.8.dp, AnoxColor.Hairline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            EyeIcon(open = eyeOpen, tint = AnoxColor.Accent, size = 24.dp)
+            if (eyeOpen) EyeIcon(open = true, tint = AnoxColor.Accent, size = 24.dp)
+            else ScreenSurfaceIcon(tint = AnoxColor.Accent, size = 26.dp)
         }
         Text(
             text = title,
@@ -979,6 +1015,9 @@ private fun ScreenPlaceholder(
             color = AnoxColor.TextPrimary,
             textAlign = TextAlign.Center,
         )
+        if (resolution != null) {
+            Text(resolution, style = MaterialTheme.typography.labelMedium.merge(TabularNumbers), color = AnoxColor.TextSecondary)
+        }
         if (actionLabel != null && onAction != null) {
             AnoxButton(label = actionLabel, onClick = onAction, haptics = haptics)
         }

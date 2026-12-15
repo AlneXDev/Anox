@@ -183,6 +183,7 @@ import kotlin.math.truncate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -490,7 +491,7 @@ fun TouchpadScreen(
                     enabled = appSettings.liveBackground,
                     look = appSettings.liveStyle,
                     intensity = appSettings.liveIntensity,
-                    motion = if (appSettings.onboardingDone && (surface == Surface.Screen || surface == Surface.Pad)) {
+                    motion = if (videoSurface || surface == Surface.Pad) {
                         MotionLevel.Off
                     } else {
                         AnoxStyle.motionLevel
@@ -1604,7 +1605,7 @@ private fun PadWheelLockLabel(
 ) {
     val alphaAnim = remember { Animatable(1f) }
     LaunchedEffect(pressedState) {
-        snapshotFlow { pressedState.value }.collect { down ->
+        snapshotFlow { pressedState.value }.collectLatest { down ->
             alphaAnim.animateTo(
                 targetValue = if (down) 0f else 1f,
                 animationSpec = tween(AnoxMotion.StateChangeMs),
@@ -1632,7 +1633,7 @@ private fun PadFloatingPills(
 ) {
     val alphaAnim = remember { Animatable(1f) }
     LaunchedEffect(pressedState) {
-        snapshotFlow { pressedState.value }.collect { down ->
+        snapshotFlow { pressedState.value }.collectLatest { down ->
             alphaAnim.animateTo(
                 targetValue = if (down) 0f else 1f,
                 animationSpec = tween(AnoxMotion.StateChangeMs),
@@ -1649,6 +1650,7 @@ private fun PadFloatingPills(
         ToolbarAction(
             label = "Buttons",
             active = showButtonBar,
+            leadingIcon = { tint -> TouchpadSurfaceIcon(tint = tint, size = 16.dp) },
             onClick = {
                 haptics.key()
                 onToggleButtonBar()
@@ -1783,6 +1785,11 @@ private fun PadSurfaceGuides(
             if (size.minDimension < 2 * (inset + length)) return@drawBehind
             val stroke = if (locked) 2.dp.toPx() else 1.dp.toPx()
             val color = ink.copy(alpha = if (locked) 0.9f else 0.35f)
+            val pitch = 7.dp.toPx()
+            for (x in -2..2) for (y in -1..1) {
+                val opacity = (if (locked) 0.58f else 0.32f) - 0.06f * (abs(x) + abs(y))
+                drawCircle(ink.copy(alpha = opacity), 1.1.dp.toPx(), center + Offset(x * pitch, y * pitch))
+            }
             // Mark the edges without shrinking the gesture area.
             for (x in 0..1) for (y in 0..1) {
                 val dx = if (x == 0) 1f else -1f
@@ -1834,17 +1841,22 @@ private fun PadPointerOverlay(
     }
 
     Spacer(
-        Modifier.fillMaxSize().clipToBounds().graphicsLayer().drawWithCache {
-            val radius = 19.dp.toPx()
+        Modifier.fillMaxSize().clipToBounds().drawWithCache {
+            val radius = 21.dp.toPx()
             val outline = Stroke(1.25.dp.toPx())
             val lockStroke = Stroke(2.dp.toPx())
             val tailStroke = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round)
             val headStroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
 
             fun DrawScope.pointer(at: Offset, locked: Boolean) {
-                drawCircle(accent.copy(alpha = if (locked) 0.18f else 0.09f), radius, at)
-                drawCircle(accent.copy(alpha = 0.85f), radius, at, style = outline)
-                if (locked) drawCircle(accent, radius + 4.dp.toPx(), at, style = lockStroke)
+                drawCircle(accent.copy(alpha = if (locked) 0.2f else 0.08f), radius, at)
+                drawCircle(accent.copy(alpha = 0.55f), radius, at, style = outline)
+                val edge = at - Offset(radius, radius)
+                val diameter = androidx.compose.ui.geometry.Size(radius * 2, radius * 2)
+                for (quadrant in 0..3) {
+                    drawArc(accent, 90f * quadrant - 13f, 26f, false, edge, diameter, style = headStroke)
+                }
+                if (locked) drawCircle(accent, radius + 5.dp.toPx(), at, style = lockStroke)
                 drawCircle(surface, 5.5.dp.toPx(), at)
                 drawCircle(accent, 4.dp.toPx(), at)
             }
@@ -1949,12 +1961,12 @@ private fun SurfaceDock(
             val paperInvert = active && AnoxStyle.isPaper
             val bg = when {
                 paperInvert -> AnoxColor.TextPrimary
-                active -> AnoxColor.Accent.copy(alpha = 0.14f)
+                active -> AnoxColor.Accent
                 else -> Color.Transparent
             }
             val tint = when {
                 paperInvert -> AnoxColor.Base
-                active -> AnoxColor.Accent
+                active -> AnoxColor.OnAccent
                 else -> AnoxColor.TextSecondary
             }
             Box(

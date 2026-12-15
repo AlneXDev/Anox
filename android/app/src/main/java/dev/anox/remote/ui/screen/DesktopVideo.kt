@@ -15,11 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,22 +55,27 @@ internal fun screenBounds(view: IntSize, frame: IntSize, mode: ScreenScaleMode):
 }
 
 internal class StreamMeter {
-    val posted = AtomicInteger()
-}
+    private val posted = AtomicInteger()
+    var rate by mutableIntStateOf(-1)
+        private set
 
-@Composable
-internal fun StreamRate(meter: StreamMeter) {
-    var rate by remember(meter) { mutableIntStateOf(-1) }
-    LaunchedEffect(meter) {
+    fun onPosted() { posted.incrementAndGet() }
+
+    suspend fun measure(onSample: (Int) -> Unit) {
         var start = SystemClock.elapsedRealtime()
         while (true) {
             delay(1000)
             val now = SystemClock.elapsedRealtime()
-            val count = meter.posted.getAndSet(0)
-            rate = (count * 1000f / (now - start).coerceAtLeast(1L)).roundToInt()
+            rate = (posted.getAndSet(0) * 1000f / (now - start).coerceAtLeast(1L)).roundToInt()
             start = now
+            onSample(rate)
         }
     }
+}
+
+@Composable
+internal fun StreamRate(meter: StreamMeter) {
+    val rate = meter.rate
     val label = when {
         rate < 0 -> "Live"
         rate == 0 -> "Idle"
@@ -91,7 +94,7 @@ internal fun StreamRate(meter: StreamMeter) {
     Box(
         modifier = Modifier
             .height(34.dp)
-            .widthIn(min = 48.dp)
+            .widthIn(min = 58.dp)
             .clip(RoundedCornerShape(AnoxRadius.sm))
             .background(pillBg)
             .border(0.75.dp, AnoxColor.Hairline.copy(alpha = 0.6f), RoundedCornerShape(AnoxRadius.sm))
@@ -134,6 +137,7 @@ internal fun DesktopVideo(
                     client.screenFrame.collect { frame ->
                         if (frame == null || frame.monitorIndex != monitor) return@collect
                         val size = IntSize(frame.width, frame.height)
+                        if (size.width <= 0 || size.height <= 0) return@collect
                         if (size != frameSize) {
                             withContext(Dispatchers.Main.immediate) { onResize(size) }
                             return@collect
@@ -145,7 +149,8 @@ internal fun DesktopVideo(
                             BitmapFactory.decodeByteArray(frame.jpegBytes, frame.offset, frame.length, options)
                         } ?: return@collect
                         currentCoroutineContext().ensureActive()
-                        if (surface.postFrame(decoded)) meter.posted.incrementAndGet()
+                        decoded.density = Bitmap.DENSITY_NONE
+                        if (surface.postFrame(decoded)) meter.onPosted()
                         options.inBitmap = decoded
                     }
                 }
