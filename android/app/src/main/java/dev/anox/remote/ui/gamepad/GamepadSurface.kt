@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -69,6 +71,7 @@ import dev.anox.remote.net.AnoxClient
 import dev.anox.remote.ui.Tactile
 import dev.anox.remote.ui.controls.ToolbarAction
 import dev.anox.remote.ui.controls.ToolbarModes
+import dev.anox.remote.ui.icons.AnoxLogoMark
 import dev.anox.remote.ui.icons.DockMenuIcon
 import dev.anox.remote.ui.icons.RotateScreenIcon
 import dev.anox.remote.ui.theme.AnoxColor
@@ -81,6 +84,7 @@ import dev.anox.remote.ui.theme.anoxSurface
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -453,6 +457,7 @@ private fun ConsoleControllerLayout(
                 innerLabel = "RB",
                 innerPressed = (buttonsMask and BTN_RB) != 0,
                 outerFirst = false,
+                outerAccented = true,
                 haptics = haptics,
                 modifier = Modifier.weight(1f),
                 onOuterChange = onRt,
@@ -461,37 +466,38 @@ private fun ConsoleControllerLayout(
         }
 
         if (wide) {
-            // Horizontal Ergonomic Staggered Dual-Zone Playfield (no heavy box borders)
+            // Horizontal Ergonomic Staggered Dual-Zone Playfield
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                val stickSz = (maxHeight * 0.54f).coerceIn(110.dp, 146.dp)
-                val dpadSz = (maxHeight * 0.48f).coerceIn(100.dp, 130.dp)
-                val abxySz = (maxHeight * 0.58f).coerceIn(120.dp, 152.dp)
+                val stickSz = (maxHeight * 0.56f).coerceIn(112.dp, 150.dp)
+                val dpadSz = (maxHeight * 0.50f).coerceIn(104.dp, 134.dp)
+                val abxySz = (maxHeight * 0.60f).coerceIn(122.dp, 156.dp)
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Left Zone: Left Stick upper-left + D-Pad lower-right
+                    // Left Zone: Left Stick upper-left (with corner L3) + D-Pad lower-right
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .padding(horizontal = 6.dp),
                     ) {
-                        Column(
+                        StickWithClickSatellite(
+                            stickLabel = "L",
+                            clickLabel = "L3",
+                            stickSize = stickSz,
+                            clickPressed = (buttonsMask and BTN_L3) != 0,
+                            clickOnEnd = true,
+                            haptics = haptics,
                             modifier = Modifier.align(Alignment.TopStart),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            AnalogThumbstick("L", stickSz, haptics, onLeftStick)
-                            MicroActionPill("L3", (buttonsMask and BTN_L3) != 0, haptics) {
-                                onSetBit(BTN_L3, it)
-                            }
-                        }
+                            onMove = onLeftStick,
+                            onClickChange = { onSetBit(BTN_L3, it) },
+                        )
                         Box(modifier = Modifier.align(Alignment.BottomEnd)) {
                             SculptedDPad(buttonsMask, dpadSz, haptics) { u, d, l, r ->
                                 onSetBit(BTN_DPAD_UP, u)
@@ -502,7 +508,7 @@ private fun ConsoleControllerLayout(
                         }
                     }
 
-                    // Right Zone: ABXY Diamond upper-right + Right Stick lower-left
+                    // Right Zone: ABXY Diamond upper-right + Right Stick lower-left (with corner R3)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -512,21 +518,22 @@ private fun ConsoleControllerLayout(
                         Box(modifier = Modifier.align(Alignment.TopEnd)) {
                             AbxyDiamond(buttonsMask, abxySz, haptics, onSetBit)
                         }
-                        Column(
+                        StickWithClickSatellite(
+                            stickLabel = "R",
+                            clickLabel = "R3",
+                            stickSize = stickSz,
+                            clickPressed = (buttonsMask and BTN_R3) != 0,
+                            clickOnEnd = false,
+                            haptics = haptics,
                             modifier = Modifier.align(Alignment.BottomStart),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            AnalogThumbstick("R", stickSz, haptics, onRightStick)
-                            MicroActionPill("R3", (buttonsMask and BTN_R3) != 0, haptics) {
-                                onSetBit(BTN_R3, it)
-                            }
-                        }
+                            onMove = onRightStick,
+                            onClickChange = { onSetBit(BTN_R3, it) },
+                        )
                     }
                 }
             }
         } else {
-            // Open Portrait Ergonomic Console Layout (controls breathe on canvas)
+            // Open Portrait Ergonomic Console Layout
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -542,12 +549,11 @@ private fun ConsoleControllerLayout(
                         .fillMaxWidth(),
                 ) {
                     val colW = (maxWidth - 16.dp) / 2f
-                    val rowStickMax = (maxHeight * 0.5f - 36.dp).coerceAtLeast(88.dp)
-                    val unitMax = minOf(colW * 0.92f, rowStickMax)
-                    val lStickSz = unitMax.coerceIn(88.dp, 144.dp)
-                    val dpadSz = minOf(colW * 0.88f, maxHeight * 0.44f).coerceIn(92.dp, 134.dp)
-                    val abxySz = minOf(colW * 0.94f, maxHeight * 0.46f).coerceIn(104.dp, 150.dp)
-                    val rStickSz = (unitMax * 0.96f).coerceIn(86.dp, 138.dp)
+                    val unitMax = minOf(colW * 0.92f, maxHeight * 0.45f)
+                    val lStickSz = unitMax.coerceIn(106.dp, 152.dp)
+                    val dpadSz = (unitMax * 0.94f).coerceIn(98.dp, 138.dp)
+                    val abxySz = (unitMax * 1.04f).coerceIn(112.dp, 156.dp)
+                    val rStickSz = (unitMax * 0.96f).coerceIn(100.dp, 144.dp)
 
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -563,15 +569,16 @@ private fun ConsoleControllerLayout(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    AnalogThumbstick("L", lStickSz, haptics, onLeftStick)
-                                    MicroActionPill("L3", (buttonsMask and BTN_L3) != 0, haptics) {
-                                        onSetBit(BTN_L3, it)
-                                    }
-                                }
+                                StickWithClickSatellite(
+                                    stickLabel = "L",
+                                    clickLabel = "L3",
+                                    stickSize = lStickSz,
+                                    clickPressed = (buttonsMask and BTN_L3) != 0,
+                                    clickOnEnd = true,
+                                    haptics = haptics,
+                                    onMove = onLeftStick,
+                                    onClickChange = { onSetBit(BTN_L3, it) },
+                                )
                             }
                             Box(
                                 modifier = Modifier.weight(1f),
@@ -602,15 +609,16 @@ private fun ConsoleControllerLayout(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    AnalogThumbstick("R", rStickSz, haptics, onRightStick)
-                                    MicroActionPill("R3", (buttonsMask and BTN_R3) != 0, haptics) {
-                                        onSetBit(BTN_R3, it)
-                                    }
-                                }
+                                StickWithClickSatellite(
+                                    stickLabel = "R",
+                                    clickLabel = "R3",
+                                    stickSize = rStickSz,
+                                    clickPressed = (buttonsMask and BTN_R3) != 0,
+                                    clickOnEnd = false,
+                                    haptics = haptics,
+                                    onMove = onRightStick,
+                                    onClickChange = { onSetBit(BTN_R3, it) },
+                                )
                             }
                         }
                     }
@@ -1129,12 +1137,25 @@ private fun WasdClusterPad(
     val aActive = activeDir.first < -0.3f
     val dActive = activeDir.first > 0.3f
 
+    val baseCol = AnoxColor.Base
+    val overlayCol = AnoxColor.Overlay
+    val hairlineCol = AnoxColor.Hairline
+    val accentCol = AnoxColor.Accent
+
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(AnoxColor.Base.copy(alpha = 0.48f), CircleShape)
-            .border(1.dp, AnoxColor.Hairline.copy(alpha = 0.70f), CircleShape)
+            .background(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        baseCol.copy(alpha = 0.68f),
+                        overlayCol.copy(alpha = 0.28f),
+                    ),
+                ),
+                shape = CircleShape,
+            )
+            .border(1.dp, hairlineCol.copy(alpha = 0.72f), CircleShape)
             .pointerInput(arrows) {
                 awaitPointerEventScope {
                     val center = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -1181,9 +1202,9 @@ private fun WasdClusterPad(
                     }
                 }
             }
-            .padding(6.dp),
+            .padding(8.dp),
     ) {
-        val keySize = size * 0.30f
+        val keySize = size * 0.28f
         KeycapVisual(
             text = if (arrows) "↑" else "W",
             active = wActive,
@@ -1204,13 +1225,13 @@ private fun WasdClusterPad(
             active = sActive,
             modifier = Modifier.size(keySize).align(Alignment.BottomCenter),
         )
-        // Subtle tactile center dot
+        // Tactile center jewel indicator
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(7.dp)
                 .align(Alignment.Center)
                 .background(
-                    color = if (activeDir != Pair(0f, 0f)) AnoxColor.Accent else AnoxColor.Hairline,
+                    color = if (activeDir != Pair(0f, 0f)) accentCol else hairlineCol.copy(alpha = 0.75f),
                     shape = CircleShape,
                 ),
         )
@@ -1223,20 +1244,24 @@ private fun KeycapVisual(
     active: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(11.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) AnoxColor.Accent.copy(alpha = 0.28f) else AnoxColor.Raised)
+            .clip(shape)
+            .background(
+                color = if (active) AnoxColor.Accent.copy(alpha = 0.24f) else AnoxColor.Raised.copy(alpha = 0.92f),
+                shape = shape,
+            )
             .border(
-                width = if (active) 1.4.dp else 1.dp,
-                color = if (active) AnoxColor.Accent else AnoxColor.Hairline.copy(alpha = 0.7f),
-                shape = RoundedCornerShape(10.dp),
+                width = if (active) 1.3.dp else 0.8.dp,
+                color = if (active) AnoxColor.Accent else AnoxColor.Hairline.copy(alpha = 0.82f),
+                shape = shape,
             ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = if (active) AnoxColor.Accent else AnoxColor.TextPrimary,
         )
     }
@@ -1258,13 +1283,13 @@ private fun MouseAimPad(
     Box(
         modifier = modifier
             .anoxSurface(
-                fill = AnoxColor.Raised,
+                fill = AnoxColor.Raised.copy(alpha = 0.85f),
                 borderColor = if (touching) accent.copy(alpha = 0.75f) else hairline,
-                radius = AnoxRadius.md,
+                radius = 22.dp,
                 selected = touching,
                 role = SurfaceRoleKind.Content,
             )
-            .clip(RoundedCornerShape(AnoxRadius.md))
+            .clip(RoundedCornerShape(22.dp))
             .pointerInput(client) {
                 awaitPointerEventScope {
                     var lastPos: Offset? = null
@@ -1299,33 +1324,52 @@ private fun MouseAimPad(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // Subtle crosshair grid
+            val w = size.width
+            val h = size.height
+            // Optical sensor dot matrix
+            val cols = 7
+            val rows = 4
+            for (c in 0 until cols) {
+                for (r in 0 until rows) {
+                    drawCircle(
+                        color = hairline.copy(alpha = 0.36f),
+                        radius = 1.dp.toPx(),
+                        center = Offset(
+                            x = w * ((c + 0.5f) / cols),
+                            y = h * ((r + 0.5f) / rows),
+                        ),
+                    )
+                }
+            }
+            // Precision hollow center crosshair
             val c = center
-            drawLine(
-                color = hairline.copy(alpha = 0.28f),
-                start = Offset(c.x - 18.dp.toPx(), c.y),
-                end = Offset(c.x + 18.dp.toPx(), c.y),
-                strokeWidth = 1.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = hairline.copy(alpha = 0.28f),
-                start = Offset(c.x, c.y - 18.dp.toPx()),
-                end = Offset(c.x, c.y + 18.dp.toPx()),
-                strokeWidth = 1.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
+            val innerGap = 5.dp.toPx()
+            val outerArm = 16.dp.toPx()
+            val strokeW = 1.dp.toPx()
+            val crossColor = if (touching) accent.copy(alpha = 0.55f) else hairline.copy(alpha = 0.48f)
+            drawLine(crossColor, Offset(c.x - outerArm, c.y), Offset(c.x - innerGap, c.y), strokeW, StrokeCap.Round)
+            drawLine(crossColor, Offset(c.x + innerGap, c.y), Offset(c.x + outerArm, c.y), strokeW, StrokeCap.Round)
+            drawLine(crossColor, Offset(c.x, c.y - outerArm), Offset(c.x, c.y - innerGap), strokeW, StrokeCap.Round)
+            drawLine(crossColor, Offset(c.x, c.y + innerGap), Offset(c.x, c.y + outerArm), strokeW, StrokeCap.Round)
+            drawCircle(crossColor, radius = 1.8.dp.toPx(), center = c)
+
             reticle?.let { r ->
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = 0.28f), Color.Transparent),
+                        colors = listOf(accent.copy(alpha = 0.32f), Color.Transparent),
                         center = r,
                         radius = 36.dp.toPx(),
                     ),
                     radius = 36.dp.toPx(),
                     center = r,
                 )
-                drawCircle(accent, radius = 4.dp.toPx(), center = r)
+                drawCircle(
+                    color = accent.copy(alpha = 0.45f),
+                    radius = 11.dp.toPx(),
+                    center = r,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+                drawCircle(accent, radius = 3.5.dp.toPx(), center = r)
             }
         }
         Box(
@@ -1360,9 +1404,9 @@ private fun LookStickPad(
 ) {
     Box(
         modifier = modifier.anoxSurface(
-            fill = AnoxColor.Raised,
+            fill = AnoxColor.Raised.copy(alpha = 0.85f),
             borderColor = AnoxColor.Hairline,
-            radius = AnoxRadius.md,
+            radius = 22.dp,
             role = SurfaceRoleKind.Content,
         ),
         contentAlignment = Alignment.Center,
@@ -1513,6 +1557,19 @@ private fun ShoulderCell(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (accentTint || pressed) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 4.dp)
+                    .width(20.dp)
+                    .height(2.dp)
+                    .background(
+                        color = if (pressed) activeCol else activeCol.copy(alpha = 0.55f),
+                        shape = CircleShape,
+                    ),
+            )
+        }
     }
 }
 
@@ -1524,20 +1581,143 @@ private fun MenuActionCluster(
 ) {
     Row(
         modifier = Modifier
-            .background(AnoxColor.Raised.copy(alpha = 0.78f), CircleShape)
+            .background(AnoxColor.Raised.copy(alpha = 0.82f), CircleShape)
             .border(0.6.dp, AnoxColor.Hairline, CircleShape)
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(horizontal = 5.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MicroActionPill("VIEW", (buttonsMask and BTN_BACK) != 0, haptics) {
             onSetBit(BTN_BACK, it)
         }
-        MicroActionPill("ANOX", (buttonsMask and BTN_GUIDE) != 0, haptics, accent = true) {
-            onSetBit(BTN_GUIDE, it)
-        }
+        NexusHomeButton(
+            pressed = (buttonsMask and BTN_GUIDE) != 0,
+            haptics = haptics,
+            onChange = { onSetBit(BTN_GUIDE, it) },
+        )
         MicroActionPill("MENU", (buttonsMask and BTN_START) != 0, haptics) {
             onSetBit(BTN_START, it)
+        }
+    }
+}
+
+@Composable
+private fun NexusHomeButton(
+    pressed: Boolean,
+    haptics: Tactile,
+    onChange: (Boolean) -> Unit,
+) {
+    val onChangeLatest by rememberUpdatedState(onChange)
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 900f),
+        label = "nexus-home",
+    )
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(
+                color = if (pressed) AnoxColor.Accent.copy(alpha = 0.28f) else AnoxColor.Accent.copy(alpha = 0.14f),
+                shape = CircleShape,
+            )
+            .border(
+                width = if (pressed) 1.2.dp else 0.75.dp,
+                color = AnoxColor.Accent.copy(alpha = if (pressed) 0.95f else 0.55f),
+                shape = CircleShape,
+            )
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    var active = false
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Main)
+                            val down = ev.changes.any { it.pressed }
+                            ev.changes.forEach { it.consume() }
+                            if (down != active) {
+                                active = down
+                                if (down) haptics.click()
+                                onChangeLatest(down)
+                            }
+                        }
+                    } finally {
+                        if (active) onChangeLatest(false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnoxLogoMark(
+            accent = AnoxColor.Accent,
+            partner = AnoxColor.TextPrimary,
+            size = 15.dp,
+        )
+    }
+}
+
+@Composable
+private fun StickWithClickSatellite(
+    stickLabel: String,
+    clickLabel: String,
+    stickSize: Dp,
+    clickPressed: Boolean,
+    clickOnEnd: Boolean,
+    haptics: Tactile,
+    modifier: Modifier = Modifier,
+    onMove: (Float, Float) -> Unit,
+    onClickChange: (Boolean) -> Unit,
+) {
+    val onChangeLatest by rememberUpdatedState(onClickChange)
+    Box(modifier = modifier.size(stickSize)) {
+        AnalogThumbstick(stickLabel, stickSize, haptics, onMove)
+        Box(
+            modifier = Modifier
+                .align(if (clickOnEnd) Alignment.BottomEnd else Alignment.BottomStart)
+                .size(27.dp)
+                .clip(CircleShape)
+                .background(
+                    color = if (clickPressed) AnoxColor.Accent.copy(alpha = 0.30f) else AnoxColor.Raised.copy(alpha = 0.96f),
+                    shape = CircleShape,
+                )
+                .border(
+                    width = if (clickPressed) 1.2.dp else 0.75.dp,
+                    color = if (clickPressed) AnoxColor.Accent else AnoxColor.Hairline,
+                    shape = CircleShape,
+                )
+                .pointerInput(clickLabel) {
+                    awaitPointerEventScope {
+                        var active = false
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Main)
+                                val down = ev.changes.any { it.pressed }
+                                ev.changes.forEach { it.consume() }
+                                if (down != active) {
+                                    active = down
+                                    if (down) haptics.key()
+                                    onChangeLatest(down)
+                                }
+                            }
+                        } finally {
+                            if (active) onChangeLatest(false)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = clickLabel,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = if (clickPressed) AnoxColor.Accent else AnoxColor.TextSecondary,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -1739,13 +1919,23 @@ private fun AnalogThumbstick(
     val accent = AnoxColor.Accent
     val hairline = AnoxColor.Hairline
     val overlay = AnoxColor.Overlay
+    val raised = AnoxColor.Raised
+    val base = AnoxColor.Base
     val textCol = AnoxColor.TextSecondary
 
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(AnoxColor.Base.copy(alpha = 0.45f), CircleShape)
+            .background(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        base.copy(alpha = 0.72f),
+                        overlay.copy(alpha = 0.30f),
+                    ),
+                ),
+                shape = CircleShape,
+            )
             .border(
                 width = if (active) 1.5.dp else 1.dp,
                 color = if (active) accent.copy(alpha = 0.85f) else hairline.copy(alpha = 0.75f),
@@ -1817,7 +2007,7 @@ private fun AnalogThumbstick(
             }
 
             val knobCenter = Offset(c.x + animX, c.y + animY)
-            val knobR = r * 0.37f
+            val knobR = r * 0.38f
             if (active) {
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -1830,28 +2020,37 @@ private fun AnalogThumbstick(
                 )
             }
             drawCircle(
-                color = if (active) accent.copy(alpha = 0.26f) else overlay,
+                brush = Brush.radialGradient(
+                    colors = if (active) {
+                        listOf(accent.copy(alpha = 0.32f), overlay.copy(alpha = 0.92f))
+                    } else {
+                        listOf(raised, overlay)
+                    },
+                    center = Offset(knobCenter.x, knobCenter.y - knobR * 0.25f),
+                    radius = knobR * 1.15f,
+                ),
                 radius = knobR,
                 center = knobCenter,
             )
             drawCircle(
-                color = if (active) accent else hairline,
+                color = if (active) accent else hairline.copy(alpha = 0.92f),
                 radius = knobR,
                 center = knobCenter,
-                style = Stroke(width = 1.6.dp.toPx()),
+                style = Stroke(width = 1.4.dp.toPx()),
             )
-            // Subtle concave inner dish ring
+            // Concave thumb dish ring
             drawCircle(
-                color = Color.White.copy(alpha = if (active) 0.28f else 0.12f),
-                radius = knobR * 0.64f,
+                color = Color.White.copy(alpha = if (active) 0.26f else 0.10f),
+                radius = knobR * 0.66f,
                 center = knobCenter,
-                style = Stroke(width = 0.9.dp.toPx()),
+                style = Stroke(width = 0.85.dp.toPx()),
             )
         }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = if (active) accent else textCol.copy(alpha = 0.72f),
+            color = if (active) accent else textCol.copy(alpha = 0.78f),
+            modifier = Modifier.offset { IntOffset(animX.roundToInt(), animY.roundToInt()) },
         )
     }
 }
@@ -1864,7 +2063,28 @@ private fun AbxyDiamond(
     onButton: (Int, Boolean) -> Unit,
 ) {
     val btnSize = size * 0.33f
+    val hairline = AnoxColor.Hairline
+    val overlay = AnoxColor.Overlay
     Box(modifier = Modifier.size(size)) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val c = center
+            val r = this.size.minDimension * 0.44f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(overlay.copy(alpha = 0.30f), Color.Transparent),
+                    center = c,
+                    radius = r * 1.15f,
+                ),
+                radius = r * 1.15f,
+                center = c,
+            )
+            drawCircle(
+                color = hairline.copy(alpha = 0.42f),
+                radius = r,
+                center = c,
+                style = Stroke(width = 0.85.dp.toPx()),
+            )
+        }
         FaceButton("Y", Color(0xFFFBBF24), (mask and BTN_Y) != 0, btnSize, haptics, Modifier.align(Alignment.TopCenter)) {
             onButton(BTN_Y, it)
         }
@@ -1905,12 +2125,12 @@ private fun FaceButton(
             }
             .clip(CircleShape)
             .background(
-                color = if (pressed) color.copy(alpha = 0.36f) else AnoxColor.Overlay.copy(alpha = 0.88f),
+                color = if (pressed) color.copy(alpha = 0.24f) else AnoxColor.Raised.copy(alpha = 0.96f),
                 shape = CircleShape,
             )
             .border(
-                width = if (pressed) 1.8.dp else 1.1.dp,
-                color = if (pressed) color else color.copy(alpha = 0.55f),
+                width = if (pressed) 1.5.dp else 0.9.dp,
+                color = if (pressed) color else AnoxColor.Hairline,
                 shape = CircleShape,
             )
             .pointerInput(label) {
@@ -1936,8 +2156,8 @@ private fun FaceButton(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (pressed) color else color.copy(alpha = 0.94f),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (pressed) color else color.copy(alpha = 0.86f),
         )
     }
 }
@@ -1958,13 +2178,28 @@ private fun SculptedDPad(
     val accent = AnoxColor.Accent
     val hairline = AnoxColor.Hairline
     val overlay = AnoxColor.Overlay
+    val raised = AnoxColor.Raised
+    val base = AnoxColor.Base
+    val anyPressed = up || down || left || right
 
     Box(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(AnoxColor.Base.copy(alpha = 0.45f), CircleShape)
-            .border(1.dp, hairline.copy(alpha = 0.70f), CircleShape)
+            .background(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        base.copy(alpha = 0.72f),
+                        overlay.copy(alpha = 0.28f),
+                    ),
+                ),
+                shape = CircleShape,
+            )
+            .border(
+                width = if (anyPressed) 1.3.dp else 1.dp,
+                color = if (anyPressed) accent.copy(alpha = 0.65f) else hairline.copy(alpha = 0.75f),
+                shape = CircleShape,
+            )
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     val center = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -2022,15 +2257,15 @@ private fun SculptedDPad(
             val ext = w * 0.39f
             val cr = CornerRadius(4.dp.toPx(), 4.dp.toPx())
 
-            // Base cross silhouette
+            // Machined cross keycaps
             drawRoundRect(
-                color = overlay.copy(alpha = 0.85f),
+                color = raised.copy(alpha = 0.96f),
                 topLeft = Offset(cx - arm, cy - ext),
                 size = Size(arm * 2f, ext * 2f),
                 cornerRadius = cr,
             )
             drawRoundRect(
-                color = overlay.copy(alpha = 0.85f),
+                color = raised.copy(alpha = 0.96f),
                 topLeft = Offset(cx - ext, cy - arm),
                 size = Size(ext * 2f, arm * 2f),
                 cornerRadius = cr,
