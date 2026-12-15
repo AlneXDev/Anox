@@ -171,18 +171,12 @@ fun LazyListScope.themeAppearanceItems(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AnoxSpace.md),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "True black OLED",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = AnoxColor.TextPrimary,
-                                )
-                                Text(
-                                    text = "Drop dark canvas to #000000 while keeping your accent.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AnoxColor.TextTertiary,
-                                )
-                            }
+                            Text(
+                                text = "True black OLED",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AnoxColor.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
                             AnoxSwitch(
                                 checked = oledBlack,
                                 onCheckedChange = onOledBlackChange,

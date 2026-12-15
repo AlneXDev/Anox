@@ -884,6 +884,7 @@ where
                                 path: a.path,
                                 pid: a.pid,
                                 running: a.running,
+                                background: a.background,
                                 focused: a.focused,
                                 title: a.title,
                                 icon_b64: a.icon_b64,
@@ -906,6 +907,11 @@ where
                             "close" => {
                                 if let Some(pid) = pid {
                                     anox_platform::apps::close_pid(pid);
+                                }
+                            }
+                            "end" => {
+                                if let Some(pid) = pid {
+                                    anox_platform::apps::end_pid(pid);
                                 }
                             }
                             "launch" => {

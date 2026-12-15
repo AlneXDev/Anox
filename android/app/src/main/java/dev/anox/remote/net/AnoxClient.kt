@@ -110,6 +110,7 @@ class AnoxClient {
         val path: String,
         val pid: Int?,
         val running: Boolean,
+        val background: Boolean = false,
         val focused: Boolean,
         val title: String? = null,
         val iconB64: String? = null,
@@ -771,6 +772,10 @@ class AnoxClient {
         enqueueControl(JSONObject().put("type", "app_action").put("action", "close").put("pid", pid))
     }
 
+    fun endApp(pid: Int) {
+        enqueueControl(JSONObject().put("type", "app_action").put("action", "end").put("pid", pid))
+    }
+
     fun launchApp(path: String) {
         enqueueControl(JSONObject().put("type", "app_action").put("action", "launch").put("path", path))
     }
@@ -1255,6 +1260,7 @@ class AnoxClient {
                                             path = o.optString("path"),
                                             pid = if (o.isNull("pid")) null else o.optInt("pid"),
                                             running = o.optBoolean("running"),
+                                            background = o.optBoolean("background", false),
                                             focused = o.optBoolean("focused"),
                                             title = if (o.isNull("title")) null else o.optString("title").takeIf { it.isNotBlank() },
                                             iconB64 = if (o.isNull("icon_b64")) null else o.optString("icon_b64").takeIf { it.isNotBlank() },

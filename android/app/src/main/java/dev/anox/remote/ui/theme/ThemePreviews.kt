@@ -215,18 +215,12 @@ fun AnoxThemePreviewCard(
                             .background(tokens.success, CircleShape),
                     )
                     Text(
-                        text = "Windows PC",
+                        text = "Windows",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                         ),
                         color = tokens.textPrimary,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "· 120 Hz",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = tokens.textSecondary,
                         maxLines = 1,
                     )
                 }
@@ -238,7 +232,7 @@ fun AnoxThemePreviewCard(
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        text = "$packLabel · $styleLabel",
+                        text = packLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -340,15 +334,6 @@ fun AnoxThemePreviewCard(
                         }
                     }
                 }
-
-                // Bottom-right shader mode readout
-                Text(
-                    text = "Shader · $lookLabel",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = tokens.textSecondary,
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                    maxLines = 1,
-                )
             }
 
             // Miniature floating Anox navigation dock

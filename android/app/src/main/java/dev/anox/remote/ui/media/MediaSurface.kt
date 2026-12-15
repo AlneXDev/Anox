@@ -196,7 +196,7 @@ fun MediaSurface(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionLabel(
-                text = if (sessions.size > 1) "Players · ${sessions.size} active" else "Now playing",
+                text = if (sessions.size > 1) "Players · ${sessions.size}" else "Now playing",
                 modifier = Modifier.weight(1f),
             )
             if (hasSession) {
@@ -213,7 +213,14 @@ fun MediaSurface(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PlayingEqualizerBars(playing = isPlaying)
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(
+                                color = if (isPlaying) AnoxColor.Success else AnoxColor.TextTertiary,
+                                shape = CircleShape,
+                            ),
+                    )
                     Text(
                         text = if (isPlaying) "Live" else "Paused",
                         style = MaterialTheme.typography.labelSmall,
@@ -223,7 +230,7 @@ fun MediaSurface(
             }
         }
 
-        // Player switcher strip (Spotify, YouTube, YT Music, browsers, VLC, etc.)
+        // Player switcher strip
         if (sessions.size > 1 || (sessions.isNotEmpty() && selectedSessionId != null)) {
             Row(
                 modifier = Modifier
@@ -249,158 +256,147 @@ fun MediaSurface(
             }
         }
 
-        // Hero Now-Playing console card
+        // Clean Now-Playing Console Card
         ProvideAnoxNested(true) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .anoxSurface(
-                    fill = AnoxColor.Raised,
-                    borderColor = if (isPlaying) AnoxColor.Accent.copy(alpha = 0.42f) else AnoxColor.Hairline,
-                    radius = AnoxRadius.lg,
-                    selected = isPlaying,
-                    role = SurfaceRoleKind.Content,
-                    nested = false,
-                )
-                .padding(AnoxSpace.lg),
-            verticalArrangement = Arrangement.spacedBy(AnoxSpace.md),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AnoxSpace.md),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .anoxSurface(
+                        fill = AnoxColor.Raised,
+                        borderColor = if (isPlaying) AnoxColor.Accent.copy(alpha = 0.36f) else AnoxColor.Hairline,
+                        radius = 22.dp,
+                        selected = isPlaying,
+                        role = SurfaceRoleKind.Content,
+                        nested = false,
+                    )
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = if (isPlaying) {
-                                    listOf(
-                                        AnoxColor.Accent.copy(alpha = 0.28f),
-                                        AnoxColor.Overlay,
-                                    )
-                                } else {
-                                    listOf(
-                                        AnoxColor.Overlay,
-                                        AnoxColor.Overlay,
-                                    )
-                                },
-                            ),
-                        )
-                        .border(
-                            width = 0.9.dp,
-                            color = if (isPlaying) AnoxColor.Accent.copy(alpha = 0.6f) else AnoxColor.Hairline,
-                            shape = RoundedCornerShape(16.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (isPlaying) {
-                        PlayingEqualizerBars(playing = true)
-                    } else {
-                        MediaSurfaceIcon(
-                            tint = if (hasSession) AnoxColor.Accent else AnoxColor.TextTertiary,
-                            size = 24.dp,
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = if (isPlaying) {
+                                        listOf(
+                                            AnoxColor.Accent.copy(alpha = 0.24f),
+                                            AnoxColor.Overlay,
+                                        )
+                                    } else {
+                                        listOf(AnoxColor.Overlay, AnoxColor.Overlay)
+                                    },
+                                ),
+                            )
+                            .border(
+                                width = 0.85.dp,
+                                color = if (isPlaying) AnoxColor.Accent.copy(alpha = 0.52f) else AnoxColor.Hairline,
+                                shape = RoundedCornerShape(15.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isPlaying) {
+                            PlayingEqualizerBars(playing = true)
+                        } else {
+                            MediaSurfaceIcon(
+                                tint = if (hasSession) AnoxColor.Accent else AnoxColor.TextTertiary,
+                                size = 22.dp,
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = activeSession?.title?.takeIf { it.isNotBlank() } ?: "Nothing playing",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = AnoxColor.TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        val meta = listOfNotNull(
+                            activeSession?.artist?.takeIf { it.isNotBlank() },
+                            activeSession?.app?.takeIf { it.isNotBlank() }?.let(::friendlyMediaAppName),
+                        ).joinToString(" · ")
+                        if (meta.isNotEmpty()) {
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AnoxColor.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (isBrowserPlayer && connected) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CompactActionChip("◀", haptics) { switchBrowserTab(forward = false) }
+                            CompactActionChip("▶", haptics) { switchBrowserTab(forward = true) }
+                        }
                     }
                 }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = activeSession?.title?.takeIf { it.isNotBlank() } ?: "Nothing playing",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = AnoxColor.TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val meta = listOfNotNull(
-                        activeSession?.artist?.takeIf { it.isNotBlank() },
-                        activeSession?.app?.takeIf { it.isNotBlank() }?.let(::friendlyMediaAppName),
-                    ).joinToString(" · ")
-                    Text(
-                        text = meta.ifEmpty { "Start media on your PC to sync track & timeline." },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (hasSession) AnoxColor.TextSecondary else AnoxColor.TextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (activeSession != null && activeSession.durationMs > 0L) {
+                    MediaTimelineBar(
+                        session = activeSession,
+                        haptics = haptics,
+                        onSeek = { targetMs -> client.seekMedia(targetMs, targetId) },
                     )
                 }
-            }
 
-            if (isBrowserPlayer && connected) {
+                // Balanced transport console (icon buttons + hero play pill)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AnoxSpace.xs),
                 ) {
-                    Text(
-                        text = "Browser tabs",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AnoxColor.TextTertiary,
-                        modifier = Modifier.weight(1f),
+                    TransportIconButton(
+                        active = false,
+                        hero = false,
+                        haptics = haptics,
+                        modifier = Modifier.size(46.dp),
+                        onClick = { client.mediaTransport("prev", targetId) },
+                        icon = { tint -> PrevIcon(tint = tint, size = 18.dp) },
                     )
-                    CompactActionChip("◀ Prev tab", haptics) { switchBrowserTab(forward = false) }
-                    CompactActionChip("Next tab ▶", haptics) { switchBrowserTab(forward = true) }
+                    TransportButton(
+                        label = if (isPlaying) "Pause" else "Play",
+                        active = isPlaying,
+                        hero = true,
+                        haptics = haptics,
+                        modifier = Modifier.weight(1f),
+                        onClick = { client.mediaTransport("play_pause", targetId) },
+                        icon = { tint ->
+                            if (isPlaying) PauseIcon(tint = tint, size = 18.dp) else PlayIcon(tint = tint, size = 18.dp)
+                        },
+                    )
+                    TransportIconButton(
+                        active = false,
+                        hero = false,
+                        haptics = haptics,
+                        modifier = Modifier.size(46.dp),
+                        onClick = { client.mediaTransport("next", targetId) },
+                        icon = { tint -> NextIcon(tint = tint, size = 18.dp) },
+                    )
+                    TransportIconButton(
+                        active = false,
+                        hero = false,
+                        haptics = haptics,
+                        modifier = Modifier.size(42.dp),
+                        onClick = { client.mediaTransport("stop", targetId) },
+                        icon = { tint -> StopIcon(tint = tint, size = 15.dp) },
+                    )
                 }
             }
-
-            if (activeSession != null && activeSession.durationMs > 0L) {
-                MediaTimelineBar(
-                    session = activeSession,
-                    haptics = haptics,
-                    onSeek = { targetMs -> client.seekMedia(targetMs, targetId) },
-                )
-            }
-
-            // Sculpted ergonomic transport bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TransportButton(
-                    label = "Prev",
-                    active = false,
-                    hero = false,
-                    haptics = haptics,
-                    modifier = Modifier.weight(1f),
-                    onClick = { client.mediaTransport("prev", targetId) },
-                    icon = { tint -> PrevIcon(tint = tint) },
-                )
-                TransportButton(
-                    label = if (isPlaying) "Pause" else "Play",
-                    active = isPlaying,
-                    hero = true,
-                    haptics = haptics,
-                    modifier = Modifier.weight(1.45f),
-                    onClick = { client.mediaTransport("play_pause", targetId) },
-                    icon = { tint ->
-                        if (isPlaying) PauseIcon(tint = tint) else PlayIcon(tint = tint)
-                    },
-                )
-                TransportButton(
-                    label = "Next",
-                    active = false,
-                    hero = false,
-                    haptics = haptics,
-                    modifier = Modifier.weight(1f),
-                    onClick = { client.mediaTransport("next", targetId) },
-                    icon = { tint -> NextIcon(tint = tint) },
-                )
-                TransportButton(
-                    label = "Stop",
-                    active = false,
-                    hero = false,
-                    haptics = haptics,
-                    modifier = Modifier.weight(0.85f),
-                    onClick = { client.mediaTransport("stop", targetId) },
-                    icon = { tint -> StopIcon(tint = tint) },
-                )
-            }
-        }
         }
 
         // Retractable Audio Mixer header
@@ -463,7 +459,7 @@ fun MediaSurface(
                         .padding(AnoxSpace.lg),
                 ) {
                     Text(
-                        text = if (connected) "No active PC audio streams." else "Pair to control PC Master & per-app volume.",
+                        text = if (connected) "No active audio" else "Not connected",
                         style = MaterialTheme.typography.labelMedium,
                         color = AnoxColor.TextTertiary,
                     )
@@ -518,13 +514,13 @@ private fun PlayerSelectorPill(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.dp)
                 .background(
                     color = when {
                         playing -> AnoxColor.Success
@@ -534,26 +530,15 @@ private fun PlayerSelectorPill(
                     shape = CircleShape,
                 ),
         )
-        Column {
-            Text(
-                text = appName,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                color = if (selected) AnoxColor.Accent else AnoxColor.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (trackHint.isNotBlank()) {
-                Text(
-                    text = trackHint,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = AnoxColor.TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        Text(
+            text = appName,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) AnoxColor.Accent else AnoxColor.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -677,38 +662,56 @@ private fun MediaTimelineBar(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "${formatDuration(livePosMs)} / ${formatDuration(session.durationMs)}",
+                text = formatDuration(livePosMs),
                 style = MaterialTheme.typography.labelSmall.merge(TabularNumbers),
                 color = AnoxColor.TextSecondary,
-                modifier = Modifier.weight(1f),
             )
             if (session.canSeek) {
-                AnoxPillChip(
-                    label = "−10S",
-                    active = false,
-                    accentWhenInactive = false,
-                    haptics = haptics,
-                    onClick = {
-                        val target = (livePosMs - 10_000L).coerceAtLeast(0L)
-                        livePosMs = target
-                        onSeek(target)
-                    },
-                )
-                AnoxPillChip(
-                    label = "+10S",
-                    active = false,
-                    accentWhenInactive = false,
-                    haptics = haptics,
-                    onClick = {
-                        val target = (livePosMs + 10_000L).coerceAtMost(session.durationMs)
-                        livePosMs = target
-                        onSeek(target)
-                    },
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "−10s",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = AnoxColor.TextTertiary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.key()
+                                val target = (livePosMs - 10_000L).coerceAtLeast(0L)
+                                livePosMs = target
+                                onSeek(target)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                    Text(
+                        text = "+10s",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = AnoxColor.TextTertiary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.key()
+                                val target = (livePosMs + 10_000L).coerceAtMost(session.durationMs)
+                                livePosMs = target
+                                onSeek(target)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
+            Text(
+                text = formatDuration(session.durationMs),
+                style = MaterialTheme.typography.labelSmall.merge(TabularNumbers),
+                color = AnoxColor.TextTertiary,
+            )
         }
     }
 }
@@ -787,9 +790,9 @@ private fun TransportButton(
         else -> AnoxColor.TextPrimary
     }
 
-    Column(
+    Row(
         modifier = modifier
-            .height(56.dp)
+            .height(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -801,7 +804,70 @@ private fun TransportButton(
                     active || hero -> AnoxColor.Accent
                     else -> AnoxColor.Hairline
                 },
-                radius = if (hero) 16.dp else AnoxRadius.sm,
+                radius = 999.dp,
+                pressed = pressed,
+                selected = active || hero,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+            ) {
+                haptics.click()
+                onClick()
+            }
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon(tint)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = if (paperInvert) AnoxColor.Base else if (active) onAccent else if (hero) AnoxColor.Accent else AnoxColor.TextSecondary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TransportIconButton(
+    active: Boolean,
+    hero: Boolean,
+    haptics: Tactile,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    icon: @Composable (Color) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = tween(AnoxMotion.PressMs),
+        label = "transport-icon-press",
+    )
+    val bg = when {
+        active -> AnoxColor.Accent
+        pressed -> AnoxColor.Hairline.copy(alpha = 0.45f)
+        else -> AnoxColor.Overlay
+    }
+    val tint = if (active) {
+        AnoxColor.OnAccent.takeIf { it != Color.Transparent && it != AnoxColor.Base } ?: Color.White
+    } else {
+        AnoxColor.TextPrimary
+    }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .anoxSurface(
+                fill = bg,
+                borderColor = if (active) AnoxColor.Accent else AnoxColor.Hairline,
+                radius = 999.dp,
                 pressed = pressed,
                 selected = active || hero,
             )
@@ -812,18 +878,9 @@ private fun TransportButton(
                 haptics.click()
                 onClick()
             },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        contentAlignment = Alignment.Center,
     ) {
         icon(tint)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (paperInvert) AnoxColor.Base else if (active) onAccent else if (hero) AnoxColor.Accent else AnoxColor.TextSecondary,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

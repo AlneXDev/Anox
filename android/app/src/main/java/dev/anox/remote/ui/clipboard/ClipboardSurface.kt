@@ -246,13 +246,13 @@ fun ClipboardSurface(
                     horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        SectionLabel("Clipboard & files")
+                        SectionLabel("Clipboard")
                         Text(
                             text = when {
-                                receive && sendToPc -> "Two-way auto sync enabled"
-                                receive -> "Auto-receiving PC clipboard"
-                                sendToPc -> "Auto-sending Phone clipboard"
-                                else -> "Manual send & pull · secrets withheld"
+                                receive && sendToPc -> "Two-way sync"
+                                receive -> "PC → Phone"
+                                sendToPc -> "Phone → PC"
+                                else -> "Manual"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = AnoxColor.TextTertiary,
@@ -313,7 +313,7 @@ fun ClipboardSurface(
                     ) {
                         if (text.isEmpty()) {
                             Text(
-                                text = "Write or paste text for your PC…",
+                                text = "Paste or type…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = AnoxColor.TextTertiary,
                             )
@@ -375,23 +375,11 @@ fun ClipboardSurface(
 
             item(key = "file_transfer_card") {
                 AnoxSectionCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Files & media transfer",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AnoxColor.TextPrimary,
-                            )
-                            Text(
-                                text = "Phone → PC Downloads/Anox · pull copied PC files",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AnoxColor.TextTertiary,
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Files & media",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AnoxColor.TextPrimary,
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(AnoxSpace.xs)) {
                         AnoxButton(
@@ -550,11 +538,7 @@ fun ClipboardSurface(
 
                     if (clips.isEmpty()) {
                         Text(
-                            text = if (receive) {
-                                "Nothing copied on the PC yet."
-                            } else {
-                                "Enable PC → Phone under Sync to keep PC copies here."
-                            },
+                            text = if (receive) "Empty" else "Sync off",
                             style = MaterialTheme.typography.labelSmall,
                             color = AnoxColor.TextTertiary,
                             modifier = Modifier.padding(vertical = AnoxSpace.xs),
@@ -741,34 +725,22 @@ private fun ClipSettingsSheet(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "PC → Phone",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AnoxColor.TextPrimary,
-                        )
-                        Text(
-                            text = "Keep recent text copies from PC. Password secrets stay on host.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AnoxColor.TextTertiary,
-                        )
-                    }
+                    Text(
+                        text = "PC → Phone",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AnoxColor.TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
                     AnoxSwitch(checked = receive, onCheckedChange = onReceive, haptics = haptics)
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Phone → PC",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AnoxColor.TextPrimary,
-                        )
-                        Text(
-                            text = "Push new phone clipboard text to PC automatically.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AnoxColor.TextTertiary,
-                        )
-                    }
+                    Text(
+                        text = "Phone → PC",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AnoxColor.TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
                     AnoxSwitch(checked = sendToPc, onCheckedChange = onSend, haptics = haptics)
                 }
 

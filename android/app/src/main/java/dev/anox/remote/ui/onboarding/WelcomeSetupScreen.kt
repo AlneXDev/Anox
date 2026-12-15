@@ -323,16 +323,6 @@ private fun WelcomeHeroStep() {
         )
 
         Text(
-            text = "WIRELESS PRECISION",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                letterSpacing = 2.8.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = AnoxColor.Accent,
-        )
-
-        Text(
             text = "Anox",
             style = MaterialTheme.typography.displaySmall.copy(
                 fontSize = 34.sp,
@@ -344,7 +334,7 @@ private fun WelcomeHeroStep() {
         )
 
         Text(
-            text = "Your phone, crafted into a zero-latency trackpad, media mixer, and command deck for Windows.",
+            text = "Remote control for Windows.",
             style = MaterialTheme.typography.bodyMedium,
             color = AnoxColor.TextSecondary,
             textAlign = TextAlign.Center,
@@ -369,8 +359,7 @@ private fun WelcomeHeroStep() {
     ) {
         MinimalCapabilityRow(
             icon = { TouchpadSurfaceIcon(tint = AnoxColor.Accent, size = 18.dp) },
-            title = "120 Hz Optical Trackpad",
-            subtitle = "Sub-frame acceleration, inertial scroll & multi-finger chords",
+            title = "120 Hz Trackpad",
         )
         Box(
             modifier = Modifier
@@ -380,8 +369,7 @@ private fun WelcomeHeroStep() {
         )
         MinimalCapabilityRow(
             icon = { WifiIcon(tint = AnoxColor.Success, size = 17.dp) },
-            title = "Wi-Fi, LAN, Tailscale & Bluetooth",
-            subtitle = "Sealed ECDH + AES-GCM session with one-tap auto reconnect",
+            title = "Wi-Fi, Tailscale & Bluetooth",
         )
         Box(
             modifier = Modifier
@@ -391,8 +379,7 @@ private fun WelcomeHeroStep() {
         )
         MinimalCapabilityRow(
             icon = { ClipSurfaceIcon(tint = AnoxColor.Partner, size = 17.dp) },
-            title = "Media, Mixer, Browser & Clipboard",
-            subtitle = "CoreAudio per-app sliders, tab switching & encrypted file inbox",
+            title = "Media, Screen & Deck",
         )
     }
 }
@@ -478,7 +465,7 @@ private fun OpticalPadPreviewCard() {
             )
         }
 
-        // Subtle telemetry chips anchored quietly at top-left & bottom-right
+        // Subtle telemetry indicator anchored cleanly at top-left
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
@@ -494,18 +481,11 @@ private fun OpticalPadPreviewCard() {
                     .background(AnoxColor.Success, CircleShape),
             )
             Text(
-                text = "120 Hz · AES-GCM",
+                text = "120 Hz",
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = AnoxColor.TextSecondary,
             )
         }
-
-        Text(
-            text = "Touch · Scroll · Pinch",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-            color = AnoxColor.TextTertiary,
-            modifier = Modifier.align(Alignment.BottomEnd),
-        )
     }
 }
 
@@ -561,54 +541,17 @@ private fun WelcomeAppearanceStep(
         ) + appSettings.surfaceStyle).distinct()
     }
 
-    val materialNote = when (appSettings.surfaceStyle) {
-        SurfaceStyle.Glass -> "Frosted depth"
-        SurfaceStyle.Solid -> "Crisp matte"
-        SurfaceStyle.Soft -> "Velvet lift"
-        SurfaceStyle.Paper -> "Editorial ink"
-        SurfaceStyle.Brutal -> "High contrast"
-        SurfaceStyle.Signal -> "Laser edge"
-    }
-
-    val toneNote = when {
-        appSettings.oledBlack -> "Pure OLED"
-        appSettings.themeMode == ThemeMode.Dark -> "Midnight"
-        appSettings.themeMode == ThemeMode.Light -> "Daylight"
-        else -> "Follows system"
-    }
-
-    // Editorial header matching Step 0 & Step 2
-    Column(
+    Text(
+        text = "Craft your surface",
+        style = MaterialTheme.typography.displaySmall.copy(
+            fontSize = 28.sp,
+            letterSpacing = (-0.6).sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
+        color = AnoxColor.TextPrimary,
+        textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = "SURFACE STUDIO",
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                letterSpacing = 2.6.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = AnoxColor.Accent,
-        )
-        Text(
-            text = "Craft your surface",
-            style = MaterialTheme.typography.displaySmall.copy(
-                fontSize = 28.sp,
-                letterSpacing = (-0.6).sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = AnoxColor.TextPrimary,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = "Tone, material finish, and color update in real time.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = AnoxColor.TextSecondary,
-            textAlign = TextAlign.Center,
-        )
-    }
+    )
 
     // Live spatial Anox interface preview card
     AnoxThemePreviewCard(
@@ -637,26 +580,15 @@ private fun WelcomeAppearanceStep(
     ) {
         // 1. Tone (Dark / Light / System / OLED)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "TONE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        letterSpacing = 1.6.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = AnoxColor.TextTertiary,
-                )
-                Text(
-                    text = toneNote,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = AnoxColor.TextSecondary,
-                )
-            }
+            Text(
+                text = "TONE",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    letterSpacing = 1.6.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = AnoxColor.TextTertiary,
+            )
 
             Row(
                 modifier = Modifier
@@ -701,6 +633,7 @@ private fun WelcomeAppearanceStep(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
                     text = "PALETTE",
@@ -711,25 +644,8 @@ private fun WelcomeAppearanceStep(
                     ),
                     color = AnoxColor.TextTertiary,
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(AnoxColor.Accent.copy(alpha = 0.13f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = appSettings.themePack.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        color = AnoxColor.Accent,
-                    )
-                }
-                Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = if (showAllPacks) "Show curated" else "Explore ${availablePacks.size}",
+                    text = if (showAllPacks) "Curated" else "All ${availablePacks.size}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -836,26 +752,15 @@ private fun WelcomeAppearanceStep(
 
         // 3. Material Finish
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "MATERIAL",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        letterSpacing = 1.6.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = AnoxColor.TextTertiary,
-                )
-                Text(
-                    text = materialNote,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    color = AnoxColor.TextSecondary,
-                )
-            }
+            Text(
+                text = "MATERIAL",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    letterSpacing = 1.6.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = AnoxColor.TextTertiary,
+            )
 
             Row(
                 modifier = Modifier
@@ -886,18 +791,12 @@ private fun WelcomeAppearanceStep(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Ambient motion canvas",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AnoxColor.TextPrimary,
-                )
-                Text(
-                    text = "Subtle live shader aura behind frosted glass",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AnoxColor.TextTertiary,
-                )
-            }
+            Text(
+                text = "Ambient glow",
+                style = MaterialTheme.typography.labelMedium,
+                color = AnoxColor.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
             AnoxSwitch(
                 checked = appSettings.liveBackground,
                 onCheckedChange = { enabled ->
@@ -1031,7 +930,7 @@ private fun WelcomePairStep(
             textAlign = TextAlign.Center,
         )
         Text(
-            text = "Open Anox on your Windows PC, then connect instantly via QR scan, Wi-Fi discovery, Tailscale, or Bluetooth.",
+            text = "Open Anox on your PC to connect.",
             style = MaterialTheme.typography.bodyMedium,
             color = AnoxColor.TextSecondary,
             textAlign = TextAlign.Center,
@@ -1053,22 +952,12 @@ private fun WelcomePairStep(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AnoxSpace.md),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "Bluetooth & Lockscreen Keepalive",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AnoxColor.TextPrimary,
-                )
-                Text(
-                    text = if (permsGranted) {
-                        "Ready — offline Bluetooth & background controls enabled."
-                    } else {
-                        "Optional: allow Bluetooth & notifications for offline fallback."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (permsGranted) AnoxColor.Success else AnoxColor.TextTertiary,
-                )
-            }
+            Text(
+                text = "Bluetooth & background",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (permsGranted) AnoxColor.Success else AnoxColor.TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
             if (!permsGranted) {
                 AnoxPillChip(
                     label = "Allow",
@@ -1296,32 +1185,25 @@ private fun WelcomeSegmentPill(
 private fun MinimalCapabilityRow(
     icon: @Composable () -> Unit,
     title: String,
-    subtitle: String,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .padding(vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(26.dp),
             contentAlignment = Alignment.Center,
         ) {
             icon()
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = AnoxColor.TextPrimary,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = AnoxColor.TextTertiary,
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = AnoxColor.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

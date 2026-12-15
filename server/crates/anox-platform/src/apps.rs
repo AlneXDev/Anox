@@ -40,6 +40,7 @@ pub struct DesktopApp {
     pub path: String,
     pub pid: Option<u32>,
     pub running: bool,
+    pub background: bool,
     pub focused: bool,
     pub title: Option<String>,
     pub icon_b64: Option<String>,
@@ -106,6 +107,7 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
         path: full_path,
         pid: Some(pid),
         running: true,
+        background: false,
         focused: hwnd == state.fg,
         title: window_title,
         icon_b64,
@@ -114,15 +116,15 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
 }
 
 pub fn list_apps() -> Vec<DesktopApp> {
-    list_apps_inner(true)
+    list_apps_inner(true, true)
 }
 
 /// Fast process + Start Menu enumeration skipping icon extraction & PNG encoding.
 pub fn list_apps_no_icons() -> Vec<DesktopApp> {
-    list_apps_inner(false)
+    list_apps_inner(false, false)
 }
 
-fn list_apps_inner(fetch_icons: bool) -> Vec<DesktopApp> {
+fn list_apps_inner(fetch_icons: bool, include_background: bool) -> Vec<DesktopApp> {
     let co = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let fg = unsafe { GetForegroundWindow() };
     let mut state = EnumState {
@@ -136,13 +138,134 @@ fn list_apps_inner(fetch_icons: bool) -> Vec<DesktopApp> {
         let _ = EnumWindows(Some(collect_window), LPARAM(&mut state as *mut _ as isize));
     }
 
-    let running_exes: HashSet<String> = state.entries.iter().map(|e| e.exe.clone()).collect();
+    let mut running_exes: HashSet<String> = state.entries.iter().map(|e| e.exe.clone()).collect();
+    if include_background {
+        let mut bg = collect_background_apps(&state.seen_pids, &running_exes, fetch_icons);
+        for item in &bg {
+            running_exes.insert(item.exe.clone());
+        }
+        state.entries.append(&mut bg);
+    }
     let mut installed = cached_start_menu(&running_exes, fetch_icons);
     state.entries.append(&mut installed);
     if co.is_ok() {
         unsafe { CoUninitialize() };
     }
     state.entries
+}
+
+const BACKGROUND_NOISE_EXES: &[&str] = &[
+    "svchost.exe",
+    "conhost.exe",
+    "dllhost.exe",
+    "ctfmon.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "services.exe",
+    "lsass.exe",
+    "smss.exe",
+    "fontdrvhost.exe",
+    "sihost.exe",
+    "taskhostw.exe",
+    "runtimebroker.exe",
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "searchhost.exe",
+    "searchindexer.exe",
+    "searchprotocolhost.exe",
+    "searchfilterhost.exe",
+    "widgets.exe",
+    "widgetservice.exe",
+    "lockapp.exe",
+    "textinputhost.exe",
+    "applicationframehost.exe",
+    "smartscreen.exe",
+    "securityhealthsystray.exe",
+    "securityhealthservice.exe",
+    "audiodg.exe",
+    "dwm.exe",
+    "spoolsv.exe",
+    "wudfhost.exe",
+    "dashost.exe",
+    "aggregatorhost.exe",
+    "crossdeviceresume.exe",
+    "phoneexperiencehost.exe",
+    "backgroundtaskhost.exe",
+    "systemsettingsbroker.exe",
+    "systemsettings.exe",
+    "werfault.exe",
+    "wermgr.exe",
+    "msdtc.exe",
+    "wbengine.exe",
+    "wmiprvse.exe",
+    "tiworker.exe",
+    "trustedinstaller.exe",
+    "anox-host.exe",
+    "anox-app.exe",
+];
+
+fn collect_background_apps(
+    active_pids: &HashSet<u32>,
+    active_exes: &HashSet<String>,
+    fetch_icons: bool,
+) -> Vec<DesktopApp> {
+    let self_pid = std::process::id();
+    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return Vec::new();
+    };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut seen_bg_exes = HashSet::new();
+    let mut candidates: Vec<(String, String, String, u32)> = Vec::new();
+
+    if unsafe { Process32FirstW(snap, &mut entry) }.is_ok() {
+        loop {
+            let pid = entry.th32ProcessID;
+            if pid > 4
+                && pid != self_pid
+                && !active_pids.contains(&pid)
+                && let Some((exe, full_path)) = process_paths(pid)
+                && !active_exes.contains(&exe)
+                && !BACKGROUND_NOISE_EXES.contains(&exe.as_str())
+                && seen_bg_exes.insert(exe.clone())
+            {
+                let friendly = friendly_app_name(&exe, &exe);
+                candidates.push((friendly, exe, full_path, pid));
+            }
+            if unsafe { Process32NextW(snap, &mut entry) }.is_err() {
+                break;
+            }
+        }
+    }
+    let _ = unsafe { CloseHandle(snap) };
+
+    candidates.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    candidates.truncate(64);
+
+    candidates
+        .into_iter()
+        .map(|(friendly, exe, full_path, pid)| {
+            let icon_b64 = if fetch_icons {
+                cached_icon_b64(&full_path)
+            } else {
+                None
+            };
+            DesktopApp {
+                name: friendly,
+                exe,
+                path: full_path,
+                pid: Some(pid),
+                running: true,
+                background: true,
+                focused: false,
+                title: None,
+                icon_b64,
+            }
+        })
+        .collect()
 }
 
 type ShortcutCache = Mutex<Option<(Instant, bool, Vec<DesktopApp>)>>;
@@ -425,6 +548,84 @@ pub fn close_pid(pid: u32) -> bool {
     unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }
 }
 
+const PROTECTED_SYSTEM_EXES: &[&str] = &[
+    "csrss.exe",
+    "lsass.exe",
+    "smss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "services.exe",
+    "dwm.exe",
+    "svchost.exe",
+    "audiodg.exe",
+    "anox-host.exe",
+];
+
+const SINGLE_PID_KILL_EXES: &[&str] = &[
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "wt.exe",
+    "windowsterminal.exe",
+    "python.exe",
+    "pythonw.exe",
+    "node.exe",
+    "java.exe",
+    "javaw.exe",
+    "adb.exe",
+];
+
+fn terminate_one_pid(pid: u32) -> bool {
+    let Ok(proc_h) = (unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) }) else {
+        return false;
+    };
+    let ok = unsafe { TerminateProcess(proc_h, 1) }.is_ok();
+    let _ = unsafe { CloseHandle(proc_h) };
+    ok
+}
+
+/// Forcefully closes an active or background process (and matching helper processes for multi-process desktop apps).
+pub fn end_pid(pid: u32) -> bool {
+    let self_pid = std::process::id();
+    if pid <= 4 || pid == self_pid {
+        return false;
+    }
+    let Some((exe, full_path)) = process_paths(pid) else {
+        return false;
+    };
+    if PROTECTED_SYSTEM_EXES.contains(&exe.as_str()) {
+        return false;
+    }
+
+    let mut terminated = terminate_one_pid(pid);
+    if !SINGLE_PID_KILL_EXES.contains(&exe.as_str())
+        && let Ok(snap) = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
+    {
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if unsafe { Process32FirstW(snap, &mut entry) }.is_ok() {
+            loop {
+                let sibling_pid = entry.th32ProcessID;
+                if sibling_pid > 4
+                    && sibling_pid != self_pid
+                    && sibling_pid != pid
+                    && let Some((_, sibling_path)) = process_paths(sibling_pid)
+                    && sibling_path.eq_ignore_ascii_case(&full_path)
+                {
+                    terminated |= terminate_one_pid(sibling_pid);
+                }
+                if unsafe { Process32NextW(snap, &mut entry) }.is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = unsafe { CloseHandle(snap) };
+    }
+    terminated
+}
+
 pub fn launch_path(path: &str) -> bool {
     if path.is_empty() || path.as_bytes().contains(&0) {
         return false;
@@ -569,6 +770,7 @@ fn collect_shortcuts(
             path: full_path,
             pid: None,
             running: false,
+            background: false,
             focused: false,
             title: None,
             icon_b64,
@@ -608,6 +810,12 @@ fn friendly_app_name(exe: &str, window_title: &str) -> String {
         "photoshop.exe" => Some("Adobe Photoshop"),
         "premiere.exe" | "adobe premiere pro.exe" => Some("Premiere Pro"),
         "taskmgr.exe" => Some("Task Manager"),
+        "tailscaled.exe" | "tailscale-ipn.exe" => Some("Tailscale"),
+        "ollama.exe" | "ollama app.exe" => Some("Ollama"),
+        "docker desktop.exe" | "dockerd.exe" => Some("Docker"),
+        "everything.exe" => Some("Everything"),
+        "powertoys.exe" => Some("PowerToys"),
+        "adb.exe" => Some("ADB"),
         "systemsettings.exe" | "applicationframehost.exe" => None,
         _ => None,
     };
@@ -791,4 +999,30 @@ fn read_bitmap_rgba(
         }
     }
     Some(img)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn end_pid_refuses_system_and_self() {
+        assert!(!end_pid(0));
+        assert!(!end_pid(4));
+        assert!(!end_pid(std::process::id()));
+    }
+
+    #[test]
+    fn background_enumeration_excludes_self_and_active_exes() {
+        let self_pid = std::process::id();
+        let active_pids = HashSet::from([self_pid]);
+        let mut active_exes = HashSet::new();
+        if let Some((exe, _)) = process_paths(self_pid) {
+            active_exes.insert(exe);
+        }
+        let bg = collect_background_apps(&active_pids, &active_exes, false);
+        assert!(bg.len() <= 64);
+        assert!(bg.iter().all(|a| a.running && a.background));
+        assert!(bg.iter().all(|a| a.pid != Some(self_pid)));
+    }
 }

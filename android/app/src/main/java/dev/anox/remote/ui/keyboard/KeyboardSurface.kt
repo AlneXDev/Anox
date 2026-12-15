@@ -203,15 +203,6 @@ fun KeyboardSurface(
             onHasLiveTextChange = { if (hasLiveText != it) hasLiveText = it },
         )
 
-        if (!showExtraKeys) {
-            Text(
-                text = "Keystrokes stream live to PC · Enter sends & clears · Tap Keys for shortcuts",
-                style = MaterialTheme.typography.labelSmall,
-                color = AnoxColor.TextTertiary,
-                modifier = Modifier.padding(horizontal = 2.dp),
-            )
-        }
-
         AnimatedVisibility(
             visible = showExtraKeys,
             enter = expandVertically(tween(AnoxMotion.StateChangeMs)) + fadeIn(tween(AnoxMotion.StateChangeMs)),
@@ -283,17 +274,15 @@ fun KeyboardSurface(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
                 ) {
-                    Text(
-                        text = when {
-                            winHeldDown || winLatched -> "Hold Win + key (X, E, D) · tap for Start"
-                            mods.active -> "Combo armed for next key"
-                            else -> "Tap Win for Start · Hold for Win+X"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (mods.active) AnoxColor.Accent else AnoxColor.TextTertiary,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (mods.active) {
+                        Text(
+                            text = if (winHeldDown || winLatched) "Win+" else "Combo armed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AnoxColor.Accent,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
                     LayerSegmentedControl(
                         selected = layer,
                         haptics = haptics,
@@ -545,7 +534,7 @@ private fun KeyboardComposePanel(
                     ) {
                         if (draft.isEmpty()) {
                             Text(
-                                text = "Compose multi-line text, select/copy/paste, then send.",
+                                text = "Draft text…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = AnoxColor.TextTertiary,
                             )
@@ -624,7 +613,7 @@ private fun KeyboardComposePanel(
                 ) {
                     if (field.text.isEmpty() && field.composition == null) {
                         Text(
-                            text = "Tap to type · Enter sends & clears",
+                            text = "Type to PC…",
                             style = MaterialTheme.typography.bodyMedium,
                             color = AnoxColor.TextTertiary,
                             maxLines = 1,

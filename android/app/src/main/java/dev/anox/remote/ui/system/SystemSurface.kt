@@ -738,21 +738,6 @@ fun SystemSurface(
                             SectionLabel("Diagnostics")
                             AnoxSectionCard {
                                 Text(
-                                    text = "Ports: 47632/tcp (control, ECDH) · 47633/udp (AES-256-GCM input) · mDNS _anox._udp · BT RFCOMM",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AnoxColor.TextSecondary,
-                                )
-                                Text(
-                                    text = "Elevated windows: Windows UIPI blocks SendInput into Admin windows unless anox-host.exe is started elevated.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AnoxColor.TextSecondary,
-                                )
-                                Text(
-                                    text = "Gestures: 1-finger move/tap/long-press · 2-finger scroll/pinch/tap · 3-finger Task View/Desktop/Search · 4-finger Action Center.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AnoxColor.TextSecondary,
-                                )
-                                Text(
                                     text = "App v0.1.0 · Protocol v${AnoxClient.PROTOCOL_VERSION} · ${client.packetCounts}",
                                     style = MaterialTheme.typography.labelSmall.merge(TabularNumbers),
                                     color = AnoxColor.TextTertiary,

@@ -150,6 +150,8 @@ pub struct AppEntrySpec {
     pub path: String,
     pub pid: Option<u32>,
     pub running: bool,
+    #[serde(default)]
+    pub background: bool,
     pub focused: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,

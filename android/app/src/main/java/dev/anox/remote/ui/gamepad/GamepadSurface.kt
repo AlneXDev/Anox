@@ -117,7 +117,6 @@ fun GamepadSurface(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val vigemAvailable by client.vigemAvailable.collectAsState()
     val chromePadding = LocalAnoxContentPadding.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -252,13 +251,6 @@ fun GamepadSurface(
     }
 
     val isPcKeyMode = mode == ControllerMode.WasdMouse || mode == ControllerMode.Arrows
-    val engineBadge = when {
-        !connected -> "Not paired"
-        mode == ControllerMode.WasdMouse -> "WASD + Aim"
-        mode == ControllerMode.Arrows -> "Arrow Keys"
-        vigemAvailable -> "ViGEm X360"
-        else -> "WASD Fallback"
-    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -282,8 +274,6 @@ fun GamepadSurface(
                 mode = mode,
                 gyroAim = gyroAim,
                 isLandscape = wide,
-                badgeText = engineBadge,
-                badgePositive = connected && (vigemAvailable || isPcKeyMode),
                 haptics = haptics,
                 onSelectMode = { next ->
                     mode = next
@@ -360,8 +350,6 @@ private fun GamepadHeaderBar(
     mode: ControllerMode,
     gyroAim: Boolean,
     isLandscape: Boolean,
-    badgeText: String,
-    badgePositive: Boolean,
     haptics: Tactile,
     onSelectMode: (ControllerMode) -> Unit,
     onToggleGyro: () -> Unit,
@@ -387,24 +375,6 @@ private fun GamepadHeaderBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isLandscape) {
-                Box(
-                    modifier = Modifier
-                        .height(26.dp)
-                        .clip(CircleShape)
-                        .background(AnoxColor.Raised.copy(alpha = 0.7f))
-                        .padding(horizontal = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                        color = if (badgePositive) AnoxColor.Success else AnoxColor.TextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
             ToolbarAction(
                 label = "Gyro",
                 active = gyroAim,
@@ -455,81 +425,74 @@ private fun ConsoleControllerLayout(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 10.dp),
     ) {
-        // Trigger & Bumper Deck
+        // Sculpted Shoulder & Trigger Pods
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (wide) 12.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TriggerPaddle(
-                label = "LT",
-                pressed = lt > 0.5f,
+            ShoulderTriggerPair(
+                outerLabel = "LT",
+                outerPressed = lt > 0.5f,
+                innerLabel = "LB",
+                innerPressed = (buttonsMask and BTN_LB) != 0,
+                outerFirst = true,
+                haptics = haptics,
                 modifier = Modifier.weight(1f),
-                haptics = haptics,
-                onChange = onLt,
-            )
-            TriggerPaddle(
-                label = "LB",
-                pressed = (buttonsMask and BTN_LB) != 0,
-                modifier = Modifier.weight(0.88f),
-                haptics = haptics,
-                onChange = { onSetBit(BTN_LB, it) },
+                onOuterChange = onLt,
+                onInnerChange = { onSetBit(BTN_LB, it) },
             )
             if (wide) {
                 MenuActionCluster(buttonsMask, haptics, onSetBit)
             }
-            TriggerPaddle(
-                label = "RB",
-                pressed = (buttonsMask and BTN_RB) != 0,
-                modifier = Modifier.weight(0.88f),
+            ShoulderTriggerPair(
+                outerLabel = "RT",
+                outerPressed = rt > 0.5f,
+                innerLabel = "RB",
+                innerPressed = (buttonsMask and BTN_RB) != 0,
+                outerFirst = false,
                 haptics = haptics,
-                onChange = { onSetBit(BTN_RB, it) },
-            )
-            TriggerPaddle(
-                label = "RT",
-                pressed = rt > 0.5f,
                 modifier = Modifier.weight(1f),
-                haptics = haptics,
-                onChange = onRt,
+                onOuterChange = onRt,
+                onInnerChange = { onSetBit(BTN_RB, it) },
             )
         }
 
         if (wide) {
-            // Horizontal Ergonomic Dual-Grip Deck
+            // Horizontal Ergonomic Staggered Dual-Zone Playfield (no heavy box borders)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                val stickSz = (maxHeight * 0.52f).coerceIn(106.dp, 138.dp)
-                val dpadSz = (maxHeight * 0.46f).coerceIn(96.dp, 122.dp)
-                val abxySz = (maxHeight * 0.58f).coerceIn(118.dp, 148.dp)
+                val stickSz = (maxHeight * 0.54f).coerceIn(110.dp, 146.dp)
+                val dpadSz = (maxHeight * 0.48f).coerceIn(100.dp, 130.dp)
+                val abxySz = (maxHeight * 0.58f).coerceIn(120.dp, 152.dp)
                 Row(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GripDeckPanel(
+                    // Left Zone: Left Stick upper-left + D-Pad lower-right
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .padding(horizontal = 6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier.align(Alignment.TopStart),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                AnalogThumbstick("L", stickSz, haptics, onLeftStick)
-                                MicroActionPill("L3", (buttonsMask and BTN_L3) != 0, haptics) {
-                                    onSetBit(BTN_L3, it)
-                                }
+                            AnalogThumbstick("L", stickSz, haptics, onLeftStick)
+                            MicroActionPill("L3", (buttonsMask and BTN_L3) != 0, haptics) {
+                                onSetBit(BTN_L3, it)
                             }
+                        }
+                        Box(modifier = Modifier.align(Alignment.BottomEnd)) {
                             SculptedDPad(buttonsMask, dpadSz, haptics) { u, d, l, r ->
                                 onSetBit(BTN_DPAD_UP, u)
                                 onSetBit(BTN_DPAD_DOWN, d)
@@ -539,85 +502,95 @@ private fun ConsoleControllerLayout(
                         }
                     }
 
-                    GripDeckPanel(
+                    // Right Zone: ABXY Diamond upper-right + Right Stick lower-left
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .padding(horizontal = 6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                AnalogThumbstick("R", stickSz, haptics, onRightStick)
-                                MicroActionPill("R3", (buttonsMask and BTN_R3) != 0, haptics) {
-                                    onSetBit(BTN_R3, it)
-                                }
-                            }
+                        Box(modifier = Modifier.align(Alignment.TopEnd)) {
                             AbxyDiamond(buttonsMask, abxySz, haptics, onSetBit)
+                        }
+                        Column(
+                            modifier = Modifier.align(Alignment.BottomStart),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            AnalogThumbstick("R", stickSz, haptics, onRightStick)
+                            MicroActionPill("R3", (buttonsMask and BTN_R3) != 0, haptics) {
+                                onSetBit(BTN_R3, it)
+                            }
                         }
                     }
                 }
             }
         } else {
-            // Balanced Portrait Dual-Column Console Layout
+            // Open Portrait Ergonomic Console Layout (controls breathe on canvas)
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    modifier = Modifier.padding(top = 2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    MenuActionCluster(buttonsMask, haptics, onSetBit)
-                }
+                MenuActionCluster(buttonsMask, haptics, onSetBit)
 
-                GripDeckPanel(
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                        .fillMaxWidth(),
                 ) {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                    ) {
-                        val colW = (maxWidth - 22.dp) / 2f
-                        val unitMax = minOf(colW * 0.90f, maxHeight * 0.36f)
-                        val lStickSz = unitMax.coerceIn(104.dp, 138.dp)
-                        val dpadSz = (unitMax * 0.92f).coerceIn(98.dp, 126.dp)
-                        val abxySz = (unitMax * 1.04f).coerceIn(112.dp, 148.dp)
-                        val rStickSz = (unitMax * 0.94f).coerceIn(100.dp, 132.dp)
+                    val colW = (maxWidth - 16.dp) / 2f
+                    val rowStickMax = (maxHeight * 0.5f - 36.dp).coerceAtLeast(88.dp)
+                    val unitMax = minOf(colW * 0.92f, rowStickMax)
+                    val lStickSz = unitMax.coerceIn(88.dp, 144.dp)
+                    val dpadSz = minOf(colW * 0.88f, maxHeight * 0.44f).coerceIn(92.dp, 134.dp)
+                    val abxySz = minOf(colW * 0.94f, maxHeight * 0.46f).coerceIn(104.dp, 150.dp)
+                    val rStickSz = (unitMax * 0.96f).coerceIn(86.dp, 138.dp)
 
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceEvenly,
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Left Column: L Stick + L3 over D-Pad
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceEvenly,
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     AnalogThumbstick("L", lStickSz, haptics, onLeftStick)
                                     MicroActionPill("L3", (buttonsMask and BTN_L3) != 0, haptics) {
                                         onSetBit(BTN_L3, it)
                                     }
                                 }
+                            }
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AbxyDiamond(buttonsMask, abxySz, haptics, onSetBit)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 SculptedDPad(buttonsMask, dpadSz, haptics) { u, d, l, r ->
                                     onSetBit(BTN_DPAD_UP, u)
                                     onSetBit(BTN_DPAD_DOWN, d)
@@ -625,28 +598,13 @@ private fun ConsoleControllerLayout(
                                     onSetBit(BTN_DPAD_RIGHT, r)
                                 }
                             }
-
-                            // Subtle center divider line
                             Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .fillMaxHeight(0.78f)
-                                    .align(Alignment.CenterVertically)
-                                    .background(AnoxColor.Hairline.copy(alpha = 0.45f)),
-                            )
-
-                            // Right Column: ABXY Diamond over R Stick + R3
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceEvenly,
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                AbxyDiamond(buttonsMask, abxySz, haptics, onSetBit)
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     AnalogThumbstick("R", rStickSz, haptics, onRightStick)
                                     MicroActionPill("R3", (buttonsMask and BTN_R3) != 0, haptics) {
@@ -687,29 +645,26 @@ private fun WasdKeyboardPadLayout(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (wide) 8.dp else 8.dp),
     ) {
-        // Mouse & Quick PC Action Triggers Row
+        // Sculpted Mouse & PC Trigger Pods
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TriggerPaddle(
-                label = if (arrows) "Q" else if (wide) "RMB · Aim" else "RMB",
-                pressed = lt > 0.5f,
+            ShoulderTriggerPair(
+                outerLabel = if (arrows) "Q" else "RMB",
+                outerPressed = lt > 0.5f,
+                innerLabel = if (arrows) "SHIFT" else "Q",
+                innerPressed = (buttonsMask and BTN_LB) != 0,
+                outerFirst = true,
+                haptics = haptics,
                 modifier = Modifier.weight(1f),
-                haptics = haptics,
-                onChange = onLt,
-            )
-            TriggerPaddle(
-                label = if (arrows) "SHIFT" else if (wide) "Q · Skill" else "Q",
-                pressed = (buttonsMask and BTN_LB) != 0,
-                modifier = Modifier.weight(0.85f),
-                haptics = haptics,
-                onChange = { onSetBit(BTN_LB, it) },
+                onOuterChange = onLt,
+                onInnerChange = { onSetBit(BTN_LB, it) },
             )
             if (wide) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MicroActionPill(if (arrows) "BACK" else "TAB", (buttonsMask and BTN_BACK) != 0, haptics) {
@@ -720,20 +675,17 @@ private fun WasdKeyboardPadLayout(
                     }
                 }
             }
-            TriggerPaddle(
-                label = if (wide) "E · Use" else "E",
-                pressed = (buttonsMask and BTN_RB) != 0,
-                modifier = Modifier.weight(0.85f),
+            ShoulderTriggerPair(
+                outerLabel = if (arrows) "ENTER" else "LMB",
+                outerPressed = rt > 0.5f,
+                innerLabel = "E",
+                innerPressed = (buttonsMask and BTN_RB) != 0,
+                outerFirst = false,
+                outerAccented = true,
                 haptics = haptics,
-                onChange = { onSetBit(BTN_RB, it) },
-            )
-            TriggerPaddle(
-                label = if (arrows) "ENTER" else if (wide) "LMB · Fire" else "LMB",
-                pressed = rt > 0.5f,
                 modifier = Modifier.weight(1f),
-                accentTint = true,
-                haptics = haptics,
-                onChange = onRt,
+                onOuterChange = onRt,
+                onInnerChange = { onSetBit(BTN_RB, it) },
             )
         }
 
@@ -745,16 +697,16 @@ private fun WasdKeyboardPadLayout(
                     .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Left Deck: Multi-Touch WASD Keys + Sprint/Crouch/Slots
+                // Left Deck: Movement Cluster + Modifiers
                 GripDeckPanel(
                     modifier = Modifier
-                        .weight(1.05f)
+                        .weight(1f)
                         .fillMaxHeight(),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(10.dp),
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -764,7 +716,7 @@ private fun WasdKeyboardPadLayout(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             ToggleKeyCap(
-                                label = "SHIFT · Run",
+                                label = "SHIFT",
                                 active = sprintLatched,
                                 haptics = haptics,
                                 modifier = Modifier.weight(1f),
@@ -779,13 +731,16 @@ private fun WasdKeyboardPadLayout(
                             )
                         }
 
-                        Box(
-                            modifier = Modifier.weight(1f),
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val padSz = (minOf(maxWidth, maxHeight) * 0.92f).coerceIn(104.dp, 160.dp)
                             WasdClusterPad(
                                 arrows = arrows,
-                                size = 158.dp,
+                                size = padSz,
                                 haptics = haptics,
                                 onVector = onMoveVector,
                             )
@@ -816,7 +771,7 @@ private fun WasdKeyboardPadLayout(
                     }
                 }
 
-                // Right Deck: Aim Area (Trackpad or Stick) + Jump/Reload/Interact/Melee
+                // Right Deck: Aim Surface + Action Keys + Space
                 GripDeckPanel(
                     modifier = Modifier
                         .weight(1.15f)
@@ -825,7 +780,7 @@ private fun WasdKeyboardPadLayout(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(10.dp),
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
@@ -835,7 +790,7 @@ private fun WasdKeyboardPadLayout(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Aim Surface (WASD + Mouse Aim) or Arrow Utility Pad (Arrows mode)
+                            // Aim Surface
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -896,34 +851,35 @@ private fun WasdKeyboardPadLayout(
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 } else {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        AnalogThumbstick("AIM", 122.dp, haptics, onCamStick)
-                                        MicroActionPill("Mouse Pad", false, haptics) {
-                                            if (it) onToggleAimMode()
-                                        }
+                                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                        val stickSz = (minOf(maxWidth, maxHeight) - 18.dp).coerceIn(88.dp, 126.dp)
+                                        LookStickPad(
+                                            onCamStick = onCamStick,
+                                            onTogglePad = onToggleAimMode,
+                                            haptics = haptics,
+                                            stickSize = stickSz,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
                                     }
                                 }
                             }
 
-                            // Action Keys Column
+                            // Clean Action Keys Column
                             Column(
                                 modifier = Modifier
-                                    .width(74.dp)
+                                    .width(62.dp)
                                     .fillMaxHeight(),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 MomentaryKeyCap(
-                                    label = if (arrows) "C" else "F · Act",
+                                    label = if (arrows) "C" else "F",
                                     pressed = (buttonsMask and BTN_Y) != 0,
                                     haptics = haptics,
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
                                     onChange = { onSetBit(BTN_Y, it) },
                                 )
                                 MomentaryKeyCap(
-                                    label = if (arrows) "X" else "R · Rel",
+                                    label = if (arrows) "X" else "R",
                                     pressed = (buttonsMask and BTN_X) != 0,
                                     haptics = haptics,
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -931,7 +887,7 @@ private fun WasdKeyboardPadLayout(
                                 )
                                 if (!arrows) {
                                     MomentaryKeyCap(
-                                        label = "V · Mel",
+                                        label = "V",
                                         pressed = (buttonsMask and BTN_R3) != 0,
                                         haptics = haptics,
                                         modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -942,7 +898,7 @@ private fun WasdKeyboardPadLayout(
                         }
 
                         MomentaryKeyCap(
-                            label = "SPACE · Jump",
+                            label = "SPACE",
                             pressed = (buttonsMask and BTN_A) != 0,
                             accented = true,
                             haptics = haptics,
@@ -954,10 +910,114 @@ private fun WasdKeyboardPadLayout(
                 }
             }
         } else {
-            // Portrait Ergonomic WASD + Aim Layout
+            // Open Portrait Ergonomic WASD + Aim Layout (no enclosing outer box)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .weight(1.05f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1.08f)
+                        .fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val padSz = (minOf(maxWidth, maxHeight) * 0.92f).coerceIn(108.dp, 154.dp)
+                        WasdClusterPad(
+                            arrows = arrows,
+                            size = padSz,
+                            haptics = haptics,
+                            onVector = onMoveVector,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        ToggleKeyCap(
+                            label = "SHIFT",
+                            active = sprintLatched,
+                            haptics = haptics,
+                            modifier = Modifier.weight(1f),
+                            height = 36.dp,
+                            onClick = onToggleSprint,
+                        )
+                        MomentaryKeyCap(
+                            label = if (arrows) "Z" else "CTRL",
+                            pressed = (buttonsMask and BTN_B) != 0,
+                            haptics = haptics,
+                            modifier = Modifier.weight(1f),
+                            height = 36.dp,
+                            onChange = { onSetBit(BTN_B, it) },
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(0.92f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MomentaryKeyCap(
+                            label = if (arrows) "C" else "F",
+                            pressed = (buttonsMask and BTN_Y) != 0,
+                            haptics = haptics,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onChange = { onSetBit(BTN_Y, it) },
+                        )
+                        MomentaryKeyCap(
+                            label = if (arrows) "X" else "R",
+                            pressed = (buttonsMask and BTN_X) != 0,
+                            haptics = haptics,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onChange = { onSetBit(BTN_X, it) },
+                        )
+                    }
+                    if (!arrows) {
+                        MomentaryKeyCap(
+                            label = "V",
+                            pressed = (buttonsMask and BTN_R3) != 0,
+                            haptics = haptics,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 36.dp,
+                            onChange = { onSetBit(BTN_R3, it) },
+                        )
+                    }
+                    MomentaryKeyCap(
+                        label = "SPACE",
+                        pressed = (buttonsMask and BTN_A) != 0,
+                        accented = true,
+                        haptics = haptics,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 46.dp,
+                        onChange = { onSetBit(BTN_A, it) },
+                    )
+                }
+            }
+
+            // Sleek inline hotbar separating movement keys from aim surface
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AnoxColor.Raised.copy(alpha = 0.7f), CircleShape)
+                    .border(0.5.dp, AnoxColor.Hairline, CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MicroActionPill(if (arrows) "BACK" else "TAB", (buttonsMask and BTN_BACK) != 0, haptics) {
@@ -975,7 +1035,7 @@ private fun WasdKeyboardPadLayout(
                             pressed = (buttonsMask and bit) != 0,
                             haptics = haptics,
                             modifier = Modifier.weight(1f),
-                            height = 28.dp,
+                            height = 26.dp,
                             onChange = { onSetBit(bit, it) },
                         )
                     }
@@ -985,114 +1045,12 @@ private fun WasdKeyboardPadLayout(
                 MicroActionPill("ESC", (buttonsMask and BTN_START) != 0, haptics, accent = true) {
                     onSetBit(BTN_START, it)
                 }
-                MicroActionPill("WIN", (buttonsMask and BTN_GUIDE) != 0, haptics) {
-                    onSetBit(BTN_GUIDE, it)
-                }
             }
 
-            // Main Control Deck: Left WASD Key Cluster + Right Game Keys
-            GripDeckPanel(
-                modifier = Modifier
-                    .weight(1.1f)
-                    .fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        WasdClusterPad(
-                            arrows = arrows,
-                            size = 148.dp,
-                            haptics = haptics,
-                            onVector = onMoveVector,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            ToggleKeyCap(
-                                label = "SHIFT",
-                                active = sprintLatched,
-                                haptics = haptics,
-                                modifier = Modifier.weight(1f),
-                                height = 32.dp,
-                                onClick = onToggleSprint,
-                            )
-                            MomentaryKeyCap(
-                                label = if (arrows) "Z" else "CTRL",
-                                pressed = (buttonsMask and BTN_B) != 0,
-                                haptics = haptics,
-                                modifier = Modifier.weight(1f),
-                                height = 32.dp,
-                                onChange = { onSetBit(BTN_B, it) },
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(0.95f)
-                            .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            MomentaryKeyCap(
-                                label = if (arrows) "C" else "F",
-                                subLabel = if (arrows) null else "Use",
-                                pressed = (buttonsMask and BTN_Y) != 0,
-                                haptics = haptics,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                onChange = { onSetBit(BTN_Y, it) },
-                            )
-                            MomentaryKeyCap(
-                                label = if (arrows) "X" else "R",
-                                subLabel = if (arrows) null else "Reload",
-                                pressed = (buttonsMask and BTN_X) != 0,
-                                haptics = haptics,
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                onChange = { onSetBit(BTN_X, it) },
-                            )
-                        }
-                        if (!arrows) {
-                            MomentaryKeyCap(
-                                label = "V · Melee",
-                                pressed = (buttonsMask and BTN_R3) != 0,
-                                haptics = haptics,
-                                modifier = Modifier.fillMaxWidth(),
-                                height = 34.dp,
-                                onChange = { onSetBit(BTN_R3, it) },
-                            )
-                        }
-                        MomentaryKeyCap(
-                            label = "SPACE · Jump",
-                            pressed = (buttonsMask and BTN_A) != 0,
-                            accented = true,
-                            haptics = haptics,
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 42.dp,
-                            onChange = { onSetBit(BTN_A, it) },
-                        )
-                    }
-                }
-            }
-
-            // Bottom Precision Look / Aim Surface or Arrow Utility Keys
+            // Bottom Aim Surface
             Box(
                 modifier = Modifier
-                    .weight(0.85f)
+                    .weight(0.88f)
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1140,16 +1098,15 @@ private fun WasdKeyboardPadLayout(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AnalogThumbstick("LOOK", 122.dp, haptics, onCamStick)
-                        ToolbarAction("Aim Pad", false) {
-                            haptics.key()
-                            onToggleAimMode()
-                        }
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val stickSz = (minOf(maxWidth, maxHeight) - 18.dp).coerceIn(90.dp, 126.dp)
+                        LookStickPad(
+                            onCamStick = onCamStick,
+                            onTogglePad = onToggleAimMode,
+                            haptics = haptics,
+                            stickSize = stickSz,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
             }
@@ -1175,9 +1132,9 @@ private fun WasdClusterPad(
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(22.dp))
-            .background(AnoxColor.Overlay.copy(alpha = 0.48f))
-            .border(1.dp, AnoxColor.Hairline.copy(alpha = 0.65f), RoundedCornerShape(22.dp))
+            .clip(CircleShape)
+            .background(AnoxColor.Base.copy(alpha = 0.48f), CircleShape)
+            .border(1.dp, AnoxColor.Hairline.copy(alpha = 0.70f), CircleShape)
             .pointerInput(arrows) {
                 awaitPointerEventScope {
                     val center = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -1371,11 +1328,6 @@ private fun MouseAimPad(
                 drawCircle(accent, radius = 4.dp.toPx(), center = r)
             }
         }
-        Text(
-            text = if (touching) "Aiming…" else "AIM PAD · Slide to look",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (touching) accent else AnoxColor.TextTertiary,
-        )
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -1399,6 +1351,46 @@ private fun MouseAimPad(
 }
 
 @Composable
+private fun LookStickPad(
+    onCamStick: (Float, Float) -> Unit,
+    onTogglePad: () -> Unit,
+    haptics: Tactile,
+    stickSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.anoxSurface(
+            fill = AnoxColor.Raised,
+            borderColor = AnoxColor.Hairline,
+            radius = AnoxRadius.md,
+            role = SurfaceRoleKind.Content,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnalogThumbstick("AIM", stickSize, haptics, onCamStick)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .clip(CircleShape)
+                .background(AnoxColor.Overlay.copy(alpha = 0.72f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onTogglePad,
+                )
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+        ) {
+            Text(
+                text = "Pad",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = AnoxColor.TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
 private fun GripDeckPanel(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -1407,7 +1399,7 @@ private fun GripDeckPanel(
         modifier = modifier.anoxSurface(
             fill = AnoxColor.Raised,
             borderColor = AnoxColor.Hairline,
-            radius = AnoxRadius.md,
+            radius = 22.dp,
             role = SurfaceRoleKind.Content,
         ),
     ) {
@@ -1418,34 +1410,51 @@ private fun GripDeckPanel(
 }
 
 @Composable
-private fun MenuActionCluster(
-    buttonsMask: Int,
+private fun ShoulderTriggerPair(
+    outerLabel: String,
+    outerPressed: Boolean,
+    innerLabel: String,
+    innerPressed: Boolean,
+    outerFirst: Boolean,
     haptics: Tactile,
-    onSetBit: (Int, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    outerAccented: Boolean = false,
+    onOuterChange: (Boolean) -> Unit,
+    onInnerChange: (Boolean) -> Unit,
 ) {
+    val outerShape = if (outerFirst) {
+        RoundedCornerShape(topStart = 20.dp, bottomStart = 14.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+    } else {
+        RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 20.dp, bottomEnd = 14.dp)
+    }
+    val innerShape = if (outerFirst) {
+        RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 16.dp, bottomEnd = 16.dp)
+    } else {
+        RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+    }
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MicroActionPill("VIEW", (buttonsMask and BTN_BACK) != 0, haptics) {
-            onSetBit(BTN_BACK, it)
-        }
-        MicroActionPill("ANOX", (buttonsMask and BTN_GUIDE) != 0, haptics, accent = true) {
-            onSetBit(BTN_GUIDE, it)
-        }
-        MicroActionPill("MENU", (buttonsMask and BTN_START) != 0, haptics) {
-            onSetBit(BTN_START, it)
+        if (outerFirst) {
+            ShoulderCell(outerLabel, outerPressed, outerShape, outerAccented, haptics, Modifier.weight(1.1f), onOuterChange)
+            ShoulderCell(innerLabel, innerPressed, innerShape, false, haptics, Modifier.weight(0.9f), onInnerChange)
+        } else {
+            ShoulderCell(innerLabel, innerPressed, innerShape, false, haptics, Modifier.weight(0.9f), onInnerChange)
+            ShoulderCell(outerLabel, outerPressed, outerShape, outerAccented, haptics, Modifier.weight(1.1f), onOuterChange)
         }
     }
 }
 
 @Composable
-private fun TriggerPaddle(
+private fun ShoulderCell(
     label: String,
     pressed: Boolean,
+    shape: RoundedCornerShape,
+    accentTint: Boolean,
     haptics: Tactile,
     modifier: Modifier = Modifier,
-    accentTint: Boolean = false,
     onChange: (Boolean) -> Unit,
 ) {
     val onChangeLatest by rememberUpdatedState(onChange)
@@ -1457,22 +1466,24 @@ private fun TriggerPaddle(
     val activeCol = AnoxColor.Accent
     Box(
         modifier = modifier
-            .height(38.dp)
+            .height(40.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .anoxSurface(
-                fill = when {
+            .clip(shape)
+            .background(
+                color = when {
                     pressed -> activeCol.copy(alpha = 0.28f)
-                    accentTint -> activeCol.copy(alpha = 0.12f)
+                    accentTint -> activeCol.copy(alpha = 0.14f)
                     else -> AnoxColor.Raised
                 },
-                borderColor = if (pressed || accentTint) activeCol.copy(alpha = 0.72f) else AnoxColor.Hairline,
-                radius = 12.dp,
-                pressed = pressed,
-                selected = pressed,
-                role = SurfaceRoleKind.Control,
+                shape = shape,
+            )
+            .border(
+                width = if (pressed || accentTint) 1.dp else 0.75.dp,
+                color = if (pressed || accentTint) activeCol.copy(alpha = 0.65f) else AnoxColor.Hairline,
+                shape = shape,
             )
             .pointerInput(label) {
                 awaitPointerEventScope {
@@ -1502,6 +1513,32 @@ private fun TriggerPaddle(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun MenuActionCluster(
+    buttonsMask: Int,
+    haptics: Tactile,
+    onSetBit: (Int, Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .background(AnoxColor.Raised.copy(alpha = 0.78f), CircleShape)
+            .border(0.6.dp, AnoxColor.Hairline, CircleShape)
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MicroActionPill("VIEW", (buttonsMask and BTN_BACK) != 0, haptics) {
+            onSetBit(BTN_BACK, it)
+        }
+        MicroActionPill("ANOX", (buttonsMask and BTN_GUIDE) != 0, haptics, accent = true) {
+            onSetBit(BTN_GUIDE, it)
+        }
+        MicroActionPill("MENU", (buttonsMask and BTN_START) != 0, haptics) {
+            onSetBit(BTN_START, it)
+        }
     }
 }
 
