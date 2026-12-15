@@ -460,6 +460,11 @@ pub fn build_anox_android_foreground_rgba(size: u32, stops: [(u8, u8, u8); 4]) -
     render_palette_emblem_scaled(size, 1.32, stops)
 }
 
+/// Renders a bare transparent non-adaptive Anox launcher icon (`size`×`size`, 4×4 SSAA, no background).
+pub fn build_anox_android_icon_rgba(size: u32, stops: [(u8, u8, u8); 4]) -> Vec<u8> {
+    render_palette_emblem_scaled(size, 0.78, stops)
+}
+
 /// Renders the anti-aliased bare transparent bluish-lime liquid Anox emblem (`size`×`size`, 4×4 SSAA)
 /// in standard emblem bounds matching `build_anox_mark_masks_rgba`.
 pub fn build_anox_liquid_emblem_rgba(size: u32) -> Vec<u8> {
