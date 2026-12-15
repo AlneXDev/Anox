@@ -13,7 +13,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -90,6 +92,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -101,6 +104,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -2028,17 +2032,38 @@ private fun OneHandScrollRail(
 ) {
     val currentConnected by rememberUpdatedState(connected)
     var active by remember { mutableStateOf(false) }
+    var railHeightPx by remember { mutableStateOf(1f) }
+    var thumbFraction by remember { mutableStateOf(0.5f) }
+
+    val railWidth by animateDpAsState(
+        targetValue = if (active) 24.dp else 18.dp,
+        animationSpec = spring(stiffness = 520f, dampingRatio = 0.78f),
+        label = "scroll-rail-width",
+    )
+    val animatedThumbFraction by animateFloatAsState(
+        targetValue = thumbFraction,
+        animationSpec = if (active) {
+            spring(stiffness = 1500f, dampingRatio = 0.94f)
+        } else {
+            spring(stiffness = 380f, dampingRatio = 0.74f)
+        },
+        label = "scroll-rail-thumb",
+    )
+
+    val overlayColor = AnoxColor.Overlay
+    val surfaceColor = AnoxColor.Raised
+    val accentColor = AnoxColor.Accent
+    val hairlineColor = AnoxColor.Hairline
+    val tickColor = AnoxColor.TextTertiary
+
     Box(
         modifier = modifier
-            .width(24.dp)
-            .fillMaxHeight(0.55f)
-            .clip(CircleShape)
-            .background(AnoxColor.Overlay.copy(alpha = if (active) 0.72f else 0.42f))
-            .border(
-                width = AnoxSize.Hairline,
-                color = if (active) AnoxColor.Accent else AnoxColor.Hairline,
-                shape = CircleShape,
-            )
+            .width(42.dp)
+            .fillMaxHeight(0.54f)
+            .systemGestureExclusion()
+            .onSizeChanged { size ->
+                if (size.height > 0) railHeightPx = size.height.toFloat()
+            }
             .pointerInput(scrollEngine, tactile) {
                 awaitPointerEventScope {
                     var lastY: Float? = null
@@ -2049,14 +2074,18 @@ private fun OneHandScrollRail(
                         val downChange = event.changes.firstOrNull { it.pressed }
                         if (downChange == null) {
                             if (active && currentConnected) {
-                                scrollEngine.startFling(velocity)
+                                val paused = (SystemClock.uptimeMillis() - lastAt) > 90L
+                                scrollEngine.startFling(if (paused || abs(velocity) < 55f) 0f else velocity)
                             }
                             active = false
+                            thumbFraction = 0.5f
                             lastY = null
                             velocity = 0f
                         } else {
                             downChange.consume()
                             val y = downChange.position.y
+                            val clampedFrac = (y / railHeightPx.coerceAtLeast(1f)).coerceIn(0.11f, 0.89f)
+                            thumbFraction = clampedFrac
                             if (!active) {
                                 active = true
                                 scrollEngine.stop()
@@ -2066,17 +2095,22 @@ private fun OneHandScrollRail(
                                 velocity = 0f
                             } else {
                                 val prevY = lastY
-                                if (prevY != null && currentConnected) {
-                                    scrollEngine.drag(prevY, y)
+                                if (prevY != null) {
                                     val now = SystemClock.uptimeMillis()
                                     val elapsed = (now - lastAt).coerceAtLeast(1L)
-                                    val instant = (y - prevY) * 1000f / elapsed
-                                    velocity = if (velocity == 0f) {
-                                        instant
-                                    } else {
-                                        velocity * 0.65f + instant * 0.35f
+                                    val delta = y - prevY
+                                    if (currentConnected && abs(delta) > 0.2f) {
+                                        scrollEngine.drag(prevY, y)
+                                        val instant = delta * 1000f / elapsed
+                                        velocity = if (velocity == 0f) {
+                                            instant
+                                        } else {
+                                            velocity * 0.62f + instant * 0.38f
+                                        }
+                                        lastAt = now
+                                    } else if (elapsed > 90L) {
+                                        velocity = 0f
                                     }
-                                    lastAt = now
                                 }
                                 lastY = y
                             }
@@ -2088,11 +2122,75 @@ private fun OneHandScrollRail(
     ) {
         Box(
             modifier = Modifier
-                .width(2.dp)
-                .height(28.dp)
+                .width(railWidth)
+                .fillMaxHeight()
                 .clip(CircleShape)
-                .background(if (active) AnoxColor.Accent else AnoxColor.TextTertiary),
-        )
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            surfaceColor.copy(alpha = if (active) 0.82f else 0.50f),
+                            overlayColor.copy(alpha = if (active) 0.90f else 0.56f),
+                            surfaceColor.copy(alpha = if (active) 0.82f else 0.50f),
+                        ),
+                    ),
+                )
+                .border(
+                    width = if (active) 1.dp else AnoxSize.Hairline,
+                    color = if (active) accentColor.copy(alpha = 0.72f) else hairlineColor.copy(alpha = 0.9f),
+                    shape = CircleShape,
+                ),
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width * 0.5f
+                val h = size.height
+                val thumbY = h * animatedThumbFraction
+
+                // Graduated precision ticks along the vertical rail
+                val tickCount = 9
+                for (i in 0 until tickCount) {
+                    val f = 0.14f + (i.toFloat() / (tickCount - 1)) * 0.72f
+                    val ty = h * f
+                    val dist = abs(f - animatedThumbFraction)
+                    val isCenter = i == tickCount / 2
+                    val proximity = (1f - (dist / 0.24f)).coerceIn(0f, 1f)
+                    val tickHalfW = if (isCenter) size.width * 0.28f else size.width * 0.18f
+                    drawLine(
+                        color = if (active && proximity > 0.2f) {
+                            accentColor.copy(alpha = 0.25f + 0.45f * proximity)
+                        } else {
+                            tickColor.copy(alpha = if (isCenter) 0.45f else 0.24f)
+                        },
+                        start = Offset(cx - tickHalfW, ty),
+                        end = Offset(cx + tickHalfW, ty),
+                        strokeWidth = if (isCenter) 1.25.dp.toPx() else 0.9.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // Soft accent glow behind the moving thumb while scrolling
+                if (active) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accentColor.copy(alpha = 0.34f), Color.Transparent),
+                            center = Offset(cx, thumbY),
+                            radius = size.width * 1.15f,
+                        ),
+                        radius = size.width * 1.15f,
+                        center = Offset(cx, thumbY),
+                    )
+                }
+
+                // Sculpted vertical thumb capsule
+                val capW = if (active) 7.dp.toPx() else 3.5.dp.toPx()
+                val capH = if (active) 34.dp.toPx() else 24.dp.toPx()
+                drawRoundRect(
+                    color = if (active) accentColor else tickColor.copy(alpha = 0.72f),
+                    topLeft = Offset(cx - capW * 0.5f, thumbY - capH * 0.5f),
+                    size = Size(capW, capH),
+                    cornerRadius = CornerRadius(capW * 0.5f, capW * 0.5f),
+                )
+            }
+        }
     }
 }
 

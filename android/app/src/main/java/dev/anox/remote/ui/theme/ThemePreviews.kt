@@ -17,11 +17,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -41,101 +39,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.anox.remote.ui.Tactile
 import dev.anox.remote.ui.icons.TouchpadSurfaceIcon
 
 /**
- * Non-interactive live preview card drawn in the active theme, style, corners, spacing, and text scale
- * with `"Preview"` header, accent chip, reply copy, and action pill.
- */
-@Composable
-fun AnoxAppearancePreview(
-    ask: String,
-    reply: String,
-    action: String,
-    modifier: Modifier = Modifier,
-    label: String = "Preview",
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .anoxSurface(
-                fill = AnoxColor.Raised,
-                borderColor = AnoxColor.Hairline,
-                radius = AnoxRadius.md,
-                role = SurfaceRoleKind.Content,
-            )
-            .padding(AnoxSpace.lg),
-        verticalArrangement = Arrangement.spacedBy(AnoxSpace.sm),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = AnoxColor.TextTertiary,
-                maxLines = 1,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 260.dp)
-                    .clip(RoundedCornerShape(AnoxRadius.sm))
-                    .background(AnoxColor.Accent.copy(alpha = 0.16f))
-                    .padding(horizontal = AnoxSpace.md, vertical = AnoxSpace.xs),
-            ) {
-                Text(
-                    text = ask,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AnoxColor.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Text(
-            text = reply,
-            style = MaterialTheme.typography.bodyMedium,
-            color = AnoxColor.TextPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val btnBg = if (AnoxStyle.isPaper) AnoxColor.TextPrimary else AnoxColor.Accent
-        val btnInk = if (AnoxStyle.isPaper) AnoxColor.Base else AnoxColor.OnAccent
-        Box(
-            modifier = Modifier
-                .heightIn(min = 28.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(btnBg)
-                .padding(horizontal = AnoxSpace.md, vertical = 5.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = action,
-                style = MaterialTheme.typography.labelSmall,
-                color = btnInk,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
-/**
  * Live theme preview stage rendered strictly in [tokens], modeling Anox's real top telemetry pill,
  * optical trackpad surface with dual accent/partner mixer bars, LiveBackground shader canvas,
- * and floating bottom navigation dock. Used in Welcome Setup.
+ * and floating bottom navigation dock. Used in Welcome Setup and Appearance Studio.
  */
 @Composable
 fun AnoxThemePreviewCard(

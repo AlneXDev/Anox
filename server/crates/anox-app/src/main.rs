@@ -236,6 +236,7 @@ struct AnoxDashboardApp {
     seek_override: Option<(String, f32, Instant)>,
     confirm_logoff: bool,
     confirm_quit_daemon: bool,
+    vigem_install_rx: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
 }
 
 impl AnoxDashboardApp {
@@ -275,6 +276,7 @@ impl AnoxDashboardApp {
             seek_override: None,
             confirm_logoff: false,
             confirm_quit_daemon: false,
+            vigem_install_rx: None,
         }
     }
 
@@ -330,6 +332,26 @@ impl eframe::App for AnoxDashboardApp {
             && Instant::now() >= *until
         {
             self.local_notice = None;
+        }
+
+        if let Some(ref rx) = self.vigem_install_rx {
+            match rx.try_recv() {
+                Ok(Ok(())) => {
+                    self.vigem_install_rx = None;
+                    self.set_notice(
+                        "Xbox 360 driver (ViGEmBus) installed — virtual controller ready",
+                        false,
+                    );
+                }
+                Ok(Err(err)) => {
+                    self.vigem_install_rx = None;
+                    self.set_notice(err, true);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.vigem_install_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
         }
 
         if let Some(vp_max) = ctx.input(|i| i.viewport().maximized) {
@@ -3003,17 +3025,38 @@ impl AnoxDashboardApp {
         ui.add_space(10.0);
         draw_glass_panel(ui, false, p, Some(Margin::ZERO), |ui| {
             let vigem_ok = snap.daemon.as_ref().is_some_and(|d| d.vigem_available);
-            group_info_row(
-                ui,
-                "Game Controller Engine",
-                if vigem_ok {
-                    "ViGEmBus detected — virtual Xbox 360 (XInput) + WASD/Arrows"
+            if vigem_ok {
+                group_info_row(
+                    ui,
+                    "Game Controller Engine",
+                    "ViGEmBus active — browser gamepad testers & games detect Xbox 360 XInput",
+                    "Xbox 360 + Keys",
+                    p,
+                );
+            } else {
+                let installing = self.vigem_install_rx.is_some();
+                let btn_label = if installing {
+                    "Installing…"
                 } else {
-                    "WASD + Mouse Look & Arrows active (install ViGEmBus for Xbox 360 XInput)"
-                },
-                if vigem_ok { "Xbox 360 + Keys" } else { "Keys & Mouse" },
-                p,
-            );
+                    "Install Driver"
+                };
+                group_action_row(
+                    ui,
+                    "Game Controller Engine",
+                    "Keys & Mouse active. Install free ViGEmBus driver for real Xbox 360 detection.",
+                    btn_label,
+                    p,
+                    || {
+                        if !installing {
+                            self.vigem_install_rx = Some(spawn_vigem_installer());
+                            self.set_notice(
+                                "Downloading free ViGEmBus v1.22.0 — accept UAC prompt to install",
+                                false,
+                            );
+                        }
+                    },
+                );
+            }
             hairline_divider(ui, 20.0, p);
             group_info_row(
                 ui,
@@ -3413,4 +3456,35 @@ fn install_firewall_uac(control_port: u16) -> Result<(), String> {
             .map_err(|e| format!("Could not trigger UAC firewall prompt: {e}"));
     }
     Err("Could not locate anox-host.exe for elevated firewall install".into())
+}
+
+fn spawn_vigem_installer() -> std::sync::mpsc::Receiver<Result<(), String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // Free open-source BSD-licensed ViGEmBus kernel driver (required by Windows for virtual XInput).
+        let ps = concat!(
+            "$ErrorActionPreference = 'Stop'; ",
+            "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; ",
+            "$out = Join-Path $env:TEMP 'ViGEmBus_1.22.0_x64_x86_arm64.exe'; ",
+            "if (-not (Test-Path $out) -or (Get-Item $out).Length -lt 1000000) { ",
+            "Invoke-WebRequest -Uri 'https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe' -OutFile $out -UseBasicParsing; ",
+            "}; ",
+            "$p = Start-Process -FilePath $out -ArgumentList '/passive','/norestart' -Verb RunAs -Wait -PassThru; ",
+            "if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }"
+        );
+        let res = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        let outcome = match res {
+            Ok(s) if s.success() => Ok(()),
+            Ok(s) => Err(format!(
+                "ViGEmBus installer exited with code {}",
+                s.code().unwrap_or(-1)
+            )),
+            Err(e) => Err(format!("Could not run ViGEmBus installer: {e}")),
+        };
+        let _ = tx.send(outcome);
+    });
+    rx
 }

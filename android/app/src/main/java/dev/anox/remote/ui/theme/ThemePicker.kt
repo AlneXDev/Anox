@@ -48,7 +48,7 @@ enum class AppearanceGroupTab(val label: String) {
 
 /**
  * Appearance Studio list items:
- * Live [AnoxAppearancePreview] card on top + 4 groups (`Colours`, `Style`, `Background`,
+ * Live [AnoxThemePreviewCard] on top + 4 groups (`Colours`, `Style`, `Background`,
  * `Text & motion`), with miniature option previews.
  */
 fun LazyListScope.themeAppearanceItems(
@@ -126,14 +126,35 @@ fun LazyListScope.themeAppearanceItems(
                     color = AnoxColor.Accent,
                 )
             }
-            AnoxAppearancePreview(
-                ask = "Switch to 120Hz trackpad",
-                reply = "Low-latency UDP input & ${surfaceStyle.label.lowercase()} surface active.",
-                action = if (liveBackground && !AnoxStyle.disablesLiveBackground && !(effectiveDark && oledBlack)) {
-                    "${themePack.label} · ${liveStyle.label}"
-                } else {
-                    themePack.label
-                },
+            val liveEnabled = liveBackground &&
+                !AnoxStyle.disablesLiveBackground &&
+                !(effectiveDark && oledBlack)
+            val activeTokens = remember(
+                themePack,
+                themeAccent,
+                effectiveDark,
+                oledBlack,
+                surfaceStyle,
+                context,
+            ) {
+                ThemeCatalog.resolve(
+                    pack = themePack,
+                    accent = themeAccent,
+                    dark = effectiveDark,
+                    oledBlack = oledBlack,
+                    style = surfaceStyle,
+                    context = context,
+                )
+            }
+            AnoxThemePreviewCard(
+                tokens = activeTokens,
+                packLabel = "${themePack.label} · ${surfaceStyle.label}",
+                styleLabel = surfaceStyle.label,
+                lookLabel = if (liveEnabled) liveStyle.label else "Off",
+                dark = effectiveDark,
+                liveBackground = liveEnabled,
+                liveStyle = liveStyle,
+                liveIntensity = liveIntensity,
             )
             SegmentedChipRow(
                 labels = AppearanceGroupTab.entries.map { it.label },
