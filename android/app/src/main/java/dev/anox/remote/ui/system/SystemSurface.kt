@@ -711,6 +711,13 @@ fun SystemSurface(
                                 onCheckedChange = { onAppSettingsChange(appSettings.copy(keepScreenOn = it)) },
                             )
                             SettingSwitchRow(
+                                title = "Live wallpaper",
+                                subtitle = "Animated shader background.",
+                                checked = appSettings.liveBackground,
+                                haptics = haptics,
+                                onCheckedChange = { onAppSettingsChange(appSettings.copy(liveBackground = it)) },
+                            )
+                            SettingSwitchRow(
                                 title = "Lock portrait",
                                 subtitle = "Keep portrait ergonomics; turn off for landscape layout.",
                                 checked = appSettings.lockPortrait,

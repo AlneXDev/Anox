@@ -389,7 +389,6 @@ fun TouchpadScreen(
     // Keep LocalAnoxGlassBackdrop constant across tab switches so staticCompositionLocalOf never invalidates the tree.
     val sharedBackdrop = remember { AnoxBackdropState() }
     val videoSurface = surface == Surface.Gamepad || surface == Surface.Screen
-    val directInput = appSettings.onboardingDone && (videoSurface || surface == Surface.Pad)
     val backdropState = if (AnoxStyle.isGlass) sharedBackdrop else null
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var preferLandscape by remember { mutableStateOf<Boolean?>(null) }
@@ -487,13 +486,14 @@ fun TouchpadScreen(
                     enabled = appSettings.liveBackground,
                     look = appSettings.liveStyle,
                     intensity = appSettings.liveIntensity,
-                    motion = if (directInput) MotionLevel.Off else AnoxStyle.motionLevel,
+                    motion = if (appSettings.onboardingDone && (surface == Surface.Screen || surface == Surface.Pad)) {
+                        MotionLevel.Off
+                    } else {
+                        AnoxStyle.motionLevel
+                    },
                     dark = effectiveDark,
                     oledBlack = appSettings.oledBlack,
                 )
-                if (videoSurface) {
-                    Box(modifier = Modifier.fillMaxSize().background(AnoxColor.Base))
-                }
 
                 AnimatedContent(
                     targetState = surface,

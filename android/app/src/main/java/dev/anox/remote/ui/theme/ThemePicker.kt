@@ -407,6 +407,37 @@ fun LazyListScope.themeAppearanceItems(
         }
 
         AppearanceGroupTab.Background -> {
+            item(key = "bg_live_toggle") {
+                AnoxSectionCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                haptics.key()
+                                onLiveBackgroundChange(!liveBackground)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AnoxSpace.md),
+                    ) {
+                        Text(
+                            text = "Live wallpaper",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AnoxColor.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        AnoxSwitch(
+                            checked = liveBackground,
+                            onCheckedChange = onLiveBackgroundChange,
+                            haptics = haptics,
+                        )
+                    }
+                }
+            }
+
             item(key = "bg_looks_hdr") {
                 Row(
                     modifier = Modifier
