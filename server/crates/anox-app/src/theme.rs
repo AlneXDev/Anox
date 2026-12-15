@@ -393,6 +393,15 @@ pub fn draw_hero_surface(
     custom_margin: Option<Margin>,
     content: impl FnOnce(&mut egui::Ui),
 ) -> egui::Response {
+    let outer = ui.available_rect_before_wrap();
+    if outer.width() > 40.0 {
+        // Subtle ambient elevation shadow reserved before framing the hero card.
+        ui.painter().rect_filled(
+            Rect::from_min_size(outer.min + Vec2::new(0.0, 6.0), Vec2::new(outer.width(), 24.0)),
+            CornerRadius::same(16),
+            Color32::from_rgba_unmultiplied(0, 0, 0, if p.is_light { 10 } else { 28 }),
+        );
+    }
     let resp = Frame::NONE
         .fill(p.glass_chrome)
         .stroke(Stroke::new(
@@ -400,11 +409,11 @@ pub fn draw_hero_surface(
             if p.is_light {
                 p.rim_subtle
             } else {
-                with_alpha(p.accent, 34)
+                with_alpha(p.accent, 30)
             },
         ))
         .corner_radius(CornerRadius::same(14))
-        .inner_margin(custom_margin.unwrap_or_else(|| Margin::same(26)))
+        .inner_margin(custom_margin.unwrap_or_else(|| Margin::same(28)))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             content(ui);
@@ -413,10 +422,10 @@ pub fn draw_hero_surface(
     let r = resp.rect;
     if r.width() > 40.0 {
         ui.painter().line_segment(
-            [Pos2::new(r.left() + 16.0, r.top() + 0.5), Pos2::new(r.right() - 16.0, r.top() + 0.5)],
+            [Pos2::new(r.left() + 18.0, r.top() + 0.5), Pos2::new(r.right() - 18.0, r.top() + 0.5)],
             Stroke::new(
                 1.0,
-                with_alpha(p.accent, if p.is_light { 55 } else { 42 }),
+                with_alpha(p.accent, if p.is_light { 45 } else { 36 }),
             ),
         );
     }

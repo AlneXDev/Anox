@@ -1363,33 +1363,23 @@ impl AnoxDashboardApp {
                         });
 
                     ui.add_space(6.0);
-                    if let Some(d) = snap.daemon.as_ref() {
-                        let locked = d.pairing_locked;
-                        let lock_col = if locked { p.danger } else { p.success };
+                    if let Some(d) = snap.daemon.as_ref()
+                        && d.pairing_locked
+                    {
                         let lock_pill = Frame::NONE
-                            .fill(if locked {
-                                with_alpha(p.danger, 22)
-                            } else {
-                                p.control_fill
-                            })
-                            .stroke(Stroke::new(
-                                1.0,
-                                if locked {
-                                    with_alpha(p.danger, 95)
-                                } else {
-                                    p.rim_subtle
-                                },
-                            ))
+                            .fill(with_alpha(p.danger, 22))
+                            .stroke(Stroke::new(1.0, with_alpha(p.danger, 95)))
                             .corner_radius(CornerRadius::same(14))
                             .inner_margin(Margin::symmetric(10, 5))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    let (sr, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
-                                    paint_shield_icon(ui.painter(), sr, locked, lock_col);
+                                    let (sr, _) =
+                                        ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
+                                    paint_shield_icon(ui.painter(), sr, true, p.danger);
                                     ui.label(
-                                        RichText::new(if locked { "Pair Locked" } else { "Pair Open" })
+                                        RichText::new("Locked")
                                             .font(semibold_font(11.0))
-                                            .color(if locked { p.danger } else { p.text_secondary }),
+                                            .color(p.danger),
                                     );
                                 });
                             });
@@ -1400,15 +1390,11 @@ impl AnoxDashboardApp {
                                 Sense::click(),
                             )
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(if locked {
-                                "Unlock new QR / code pairings"
-                            } else {
-                                "Pause all new QR / code pairings (trusted phones stay allowed)"
-                            })
+                            .on_hover_text("Click to unlock new QR / code pairings")
                             .clicked()
                         {
                             self.bridge.send(WorkerAction::DaemonCmd(
-                                DaemonCommand::SetPairingLocked { enabled: !locked },
+                                DaemonCommand::SetPairingLocked { enabled: false },
                             ));
                         }
                         ui.add_space(6.0);
@@ -1483,10 +1469,10 @@ impl AnoxDashboardApp {
         let peer_ip = daemon.and_then(|d| d.connected_peer.as_deref());
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
 
-        draw_hero_surface(ui, p, Some(Margin::same(24)), |ui| {
+        draw_hero_surface(ui, p, Some(Margin::same(28)), |ui| {
             let total_w = ui.available_width();
-            let right_w = (total_w * 0.35).clamp(198.0, 232.0);
-            let gap = 24.0;
+            let right_w = (total_w * 0.34).clamp(196.0, 226.0);
+            let gap = 28.0;
             let left_w = (total_w - right_w - gap).max(260.0);
 
             ui.horizontal(|ui| {
@@ -1498,144 +1484,95 @@ impl AnoxDashboardApp {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         ui.set_width(left_w);
                         ui.set_min_height(216.0);
+                        ui.add_space(10.0);
 
-                        // Live Status & Security Telemetry Strip
-                        ui.horizontal_wrapped(|ui| {
+                        // Single crisp status pill + minimal descriptor
+                        ui.horizontal(|ui| {
                             match (snap.daemon_online, daemon, peer_ip) {
-                                (true, Some(_), Some(_)) => status_chip(ui, "ENCRYPTED LINK", p.success),
+                                (true, Some(_), Some(_)) => status_chip(ui, "CONNECTED", p.success),
                                 (true, Some(d), None) if d.pairing_locked => {
                                     status_chip(ui, "PAIRING LOCKED", p.danger);
                                 }
                                 (true, Some(_), None) => status_chip(ui, "READY TO PAIR", p.accent),
-                                (true, None, _) => status_chip(ui, "STARTING HOST", p.text_tertiary),
-                                (false, _, _) => status_chip(ui, "HOST OFFLINE", p.danger),
+                                (true, None, _) => status_chip(ui, "STARTING", p.text_tertiary),
+                                (false, _, _) => status_chip(ui, "OFFLINE", p.danger),
                             }
                             ui.label(
-                                RichText::new("120 Hz · P-256 + AES-GCM")
+                                RichText::new("120 Hz · E2EE")
                                     .size(11.5)
                                     .color(p.text_tertiary),
                             );
-                            if let Some(d) = daemon {
-                                if d.bt_active {
-                                    status_chip(ui, "BT SPP", p.partner);
-                                }
-                                if d.vigem_available {
-                                    status_chip(ui, "XBOX 360", p.success);
-                                }
-                            }
                         });
 
-                        ui.add_space(12.0);
+                        ui.add_space(14.0);
                         let (headline, subline) = match (snap.daemon_online, daemon, peer_ip) {
                             (true, Some(_), Some(ip)) => (
                                 format!("Connected to {ip}"),
-                                "Encrypted 120 Hz input, screen viewer, clipboard shield, and media control active."
+                                "Encrypted 120 Hz trackpad, live screen viewer, and media sync active."
                                     .to_owned(),
                             ),
                             (true, Some(d), None) if d.pairing_locked => (
                                 "New pairings paused.".to_owned(),
-                                "Only remembered trusted phones can reconnect until Pairing Lock is turned off."
+                                "Only remembered trusted phones can connect while Pairing Lock is active."
                                     .to_owned(),
                             ),
                             (true, Some(_), None) => (
                                 "Your PC, ready for Anox.".to_owned(),
-                                "Scan the QR in the Anox Android app for instant encrypted remote control."
+                                "Scan the QR code in the Anox app to pair over Wi-Fi, Tailscale, or Bluetooth."
                                     .to_owned(),
                             ),
                             (true, None, _) => (
-                                "Starting host service…".to_owned(),
-                                "Initializing encrypted control and UDP input planes.".to_owned(),
+                                "Starting host…".to_owned(),
+                                "Preparing encrypted control and input listeners.".to_owned(),
                             ),
                             (false, _, _) => (
                                 "Host offline.".to_owned(),
-                                "Start the lightweight background host to accept phone sessions."
+                                "Start the lightweight daemon to pair and control your PC."
                                     .to_owned(),
                             ),
                         };
                         ui.label(
                             RichText::new(headline)
-                                .font(semibold_font(23.5))
+                                .font(semibold_font(25.5))
                                 .color(p.text_primary),
                         );
-                        ui.add_space(4.0);
+                        ui.add_space(5.0);
                         ui.label(
                             RichText::new(subline)
                                 .size(13.0)
                                 .color(p.text_secondary),
                         );
 
-                        ui.add_space(18.0);
-                        ui.horizontal_wrapped(|ui| {
+                        ui.add_space(22.0);
+                        ui.horizontal(|ui| {
                             if !snap.daemon_online {
                                 if primary_pill_button(ui, "Start Host", p).clicked() {
                                     self.bridge.send(WorkerAction::StartOrEnsureDaemon);
                                 }
-                                if subtle_pill_button(ui, "Open Setup", p).clicked() {
-                                    self.welcome_step = WelcomeStep::Meet;
-                                    self.show_welcome = true;
-                                }
                                 if subtle_pill_button(ui, "Settings", p).clicked() {
                                     self.section = NavSection::Settings;
                                 }
-                            } else {
-                                if primary_pill_button(
-                                    ui,
-                                    if peer_ip.is_some() {
-                                        "Pair Another"
-                                    } else {
-                                        "Open Pairing"
-                                    },
-                                    p,
-                                )
-                                .clicked()
-                                {
+                            } else if let Some(ip) = peer_ip {
+                                if primary_pill_button(ui, "Devices & Security", p).clicked() {
+                                    self.section = NavSection::DevicesInbox;
+                                }
+                                if subtle_pill_button(ui, "Open Pairing", p).clicked() {
                                     self.section = NavSection::Overview;
                                 }
-                                if let Some(d) = daemon {
-                                    if peer_ip.is_none()
-                                        && subtle_pill_button(ui, "Copy Code", p).clicked()
-                                    {
-                                        ctx.copy_text(d.pair_code.clone());
-                                        self.set_notice("Pair code copied", false);
-                                    }
-                                    if subtle_pill_button(ui, "Rotate Code", p).clicked() {
-                                        self.bridge.send(WorkerAction::DaemonCmd(
-                                            DaemonCommand::RotatePairCode,
-                                        ));
-                                    }
-                                    if subtle_pill_button(
-                                        ui,
-                                        if d.pairing_locked {
-                                            "Unlock Pairing"
-                                        } else {
-                                            "Lock Pairing"
-                                        },
-                                        p,
-                                    )
-                                    .clicked()
-                                    {
-                                        self.bridge.send(WorkerAction::DaemonCmd(
-                                            DaemonCommand::SetPairingLocked {
-                                                enabled: !d.pairing_locked,
-                                            },
-                                        ));
-                                    }
+                                if danger_pill_button(ui, "Disconnect", p).clicked() {
+                                    self.bridge
+                                        .send(WorkerAction::DaemonCmd(DaemonCommand::DisconnectPeer));
+                                    self.set_notice(format!("Disconnecting {ip}"), false);
                                 }
-                                if let Some(ip) = peer_ip {
-                                    if danger_pill_button(ui, "Disconnect", p).clicked() {
-                                        self.bridge.send(WorkerAction::DaemonCmd(
-                                            DaemonCommand::DisconnectPeer,
-                                        ));
-                                        self.set_notice(format!("Disconnecting {ip}"), false);
-                                    }
+                            } else {
+                                if primary_pill_button(ui, "Open Pairing", p).clicked() {
+                                    self.section = NavSection::Overview;
                                 }
-                                if subtle_pill_button(ui, "Turn Off", p).clicked() {
-                                    if self.bridge.send_shutdown_sync() {
-                                        self.set_notice("Daemon turned off", false);
-                                    } else {
-                                        self.set_notice("Daemon is already offline", false);
-                                    }
-                                    self.bridge.send(WorkerAction::RefreshAll);
+                                if let Some(d) = daemon
+                                    && subtle_pill_button(ui, "Copy Code", p).clicked()
+                                {
+                                    ctx.copy_text(d.pair_code.clone());
+                                    self.set_notice("Pair code copied", false);
                                 }
                             }
                         });
@@ -1645,23 +1582,23 @@ impl AnoxDashboardApp {
                 ui.add_space(gap);
                 let stage_resp = Frame::NONE
                     .fill(if p.is_light {
-                        with_alpha(p.control_fill, 150)
+                        with_alpha(p.control_fill, 130)
                     } else {
-                        with_alpha(p.ground, 150)
+                        with_alpha(p.ground, 160)
                     })
                     .stroke(Stroke::new(1.0, p.rim_subtle))
                     .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::same(14))
                     .show(ui, |ui| {
-                        ui.set_width((right_w - 28.0).max(160.0));
+                        ui.set_width((right_w - 28.0).max(158.0));
                         ui.vertical_centered(|ui| {
                             if let (true, Some(d), None) = (snap.daemon_online, daemon, peer_ip) {
                                 let qr_sz = (right_w - 42.0).min(168.0);
                                 self.render_qr_card(ui, &d.pair_uri, &snap.qr_modules, qr_sz, p);
-                                ui.add_space(8.0);
+                                ui.add_space(10.0);
                                 ui.label(
                                     RichText::new(&d.pair_code)
-                                        .font(FontId::new(16.5, FontFamily::Monospace))
+                                        .font(FontId::new(16.0, FontFamily::Monospace))
                                         .color(p.text_primary)
                                         .strong(),
                                 );
@@ -1688,7 +1625,7 @@ impl AnoxDashboardApp {
                                 ui.add_space(10.0);
                                 let (title, sub) = match (snap.daemon_online, daemon, peer_ip) {
                                     (true, Some(d), Some(_)) => (
-                                        "Encrypted Link Active".to_string(),
+                                        "Encrypted Link".to_string(),
                                         format!(
                                             "UDP :{} · {}",
                                             d.input_port,
@@ -1697,7 +1634,7 @@ impl AnoxDashboardApp {
                                     ),
                                     (true, None, _) => (
                                         "Connecting…".to_string(),
-                                        "Probing local host".to_string(),
+                                        "Probing host".to_string(),
                                     ),
                                     _ => (
                                         "Host Offline".to_string(),
