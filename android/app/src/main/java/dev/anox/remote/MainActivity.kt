@@ -25,11 +25,7 @@ import dev.anox.remote.net.AnoxClient
 import dev.anox.remote.net.TrustedDevices
 import dev.anox.remote.ui.onboarding.SplashOverlay
 import dev.anox.remote.ui.system.AppSettings
-import dev.anox.remote.ui.theme.AnoxColor
 import dev.anox.remote.ui.theme.AnoxTheme
-import dev.anox.remote.ui.theme.LauncherIconVariant
-import dev.anox.remote.ui.theme.applyLauncherIcon
-import dev.anox.remote.ui.theme.resolveLauncherIconVariant
 import dev.anox.remote.ui.touchpad.TouchpadScreen
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.launch
@@ -40,7 +36,6 @@ class MainActivity : ComponentActivity() {
     private val client = AnoxClient()
     private val hwVolSeq = AtomicInteger(20_000)
     private var hardwareVolumeEnabled = true
-    private var pendingIconVariant: LauncherIconVariant? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Anox)
@@ -85,14 +80,6 @@ class MainActivity : ComponentActivity() {
                 liveBackground = appSettings.liveBackground,
                 reducedMotionOverride = appSettings.reducedMotion,
             ) {
-                val targetIconVariant = remember(appSettings.themePack, appSettings.themeAccent, AnoxColor.Accent) {
-                    resolveLauncherIconVariant(appSettings.themePack, appSettings.themeAccent, AnoxColor.Accent)
-                }
-                pendingIconVariant = targetIconVariant
-                LaunchedEffect(targetIconVariant) {
-                    kotlinx.coroutines.delay(900)
-                    applyLauncherIcon(applicationContext, targetIconVariant)
-                }
                 var showSplash by remember { mutableStateOf(true) }
                 var revealProgress by remember { mutableFloatStateOf(0f) }
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -164,11 +151,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         return super.onKeyDown(keyCode, event)
-    }
-
-    override fun onStop() {
-        pendingIconVariant?.let { applyLauncherIcon(applicationContext, it) }
-        super.onStop()
     }
 
     override fun onDestroy() {
