@@ -267,9 +267,20 @@ fun AnoxThemePreviewCard(
                         modifier = Modifier
                             .weight(1f)
                             .height(26.dp)
-                            .background(
-                                color = if (selected) tokens.accent else Color.Transparent,
-                                shape = CircleShape,
+                            .then(
+                                if (selected && tokens.isFluidGradient) {
+                                    Modifier.background(
+                                        brush = Brush.linearGradient(
+                                            listOf(tokens.accent, androidx.compose.ui.graphics.lerp(tokens.accent, tokens.partner, 0.78f)),
+                                        ),
+                                        shape = CircleShape,
+                                    )
+                                } else {
+                                    Modifier.background(
+                                        color = if (selected) tokens.accent else Color.Transparent,
+                                        shape = CircleShape,
+                                    )
+                                },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -378,7 +389,16 @@ fun AnoxThemeOptionCard(
                         modifier = Modifier
                             .width(26.dp)
                             .height(8.dp)
-                            .background(tokens.accent, CircleShape),
+                            .then(
+                                if (tokens.isFluidGradient) {
+                                    Modifier.background(
+                                        brush = Brush.linearGradient(listOf(tokens.accent, tokens.partner)),
+                                        shape = CircleShape,
+                                    )
+                                } else {
+                                    Modifier.background(tokens.accent, CircleShape)
+                                },
+                            ),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Box(

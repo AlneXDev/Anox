@@ -229,7 +229,7 @@ fun LazyListScope.themeAppearanceItems(
 
             itemsIndexed(
                 items = packRows,
-                key = { _, row -> "pack_row_${row.first().id}" },
+                key = { idx, _ -> "pack_row_$idx" },
             ) { _, row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),

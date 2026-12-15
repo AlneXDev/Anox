@@ -16,17 +16,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -74,9 +76,19 @@ fun LiveBackgroundLayer(
     }
 
     var timeSec by remember(look) { mutableFloatStateOf(STILL_SECONDS) }
-    var backdropVersion by remember { mutableLongStateOf(1L) }
-    LaunchedEffect(look, intensity, dark, ground, accent, partner, speed) {
-        backdropVersion++
+    var animTick by remember(look) { mutableLongStateOf(0L) }
+    val configSig = (look.ordinal * 31) xor
+        intensity.ordinal xor
+        (if (dark) 0x55555555 else 0) xor
+        ground.hashCode() xor
+        (accent.hashCode() * 7) xor
+        (partner.hashCode() * 13) xor
+        (glow.hashCode() * 19) xor
+        (ink.hashCode() * 23)
+    val configTracker = remember { ShaderConfigTracker(signature = configSig, generation = 1L) }
+    if (configTracker.signature != configSig) {
+        configTracker.signature = configSig
+        configTracker.generation++
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isStarted by remember(lifecycleOwner) {
@@ -92,7 +104,7 @@ fun LiveBackgroundLayer(
     LaunchedEffect(speed, look, isStarted) {
         if (speed <= 0f) {
             timeSec = STILL_SECONDS
-            backdropVersion++
+            animTick++
             return@LaunchedEffect
         }
         if (!isStarted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
@@ -105,13 +117,15 @@ fun LiveBackgroundLayer(
                     lastNs = ns
                 } else if (ns - lastNs >= intervalNs - 500_000L) {
                     timeSec += (ns - lastNs).coerceAtMost(150_000_000L) / 1_000_000_000f * speed
-                    backdropVersion++
+                    animTick++
                     lastNs = ns
                 }
             }
             kotlinx.coroutines.delay((intervalNs / 1_000_000L) - 10L)
         }
     }
+
+    val backdropVersion = configTracker.generation * 1_000_000L + animTick
 
     LiveBackgroundShaderSurface(
         look = look,
@@ -185,15 +199,30 @@ private fun LiveBackgroundShaderSurface(
         val shader = remember(look) {
             RuntimeShader(fullShaderSource(look))
         }
-        val brush = remember(shader) { ShaderBrush(shader) }
+        val shaderLayer = rememberGraphicsLayer()
+        val cache = remember(look) { ShaderRenderCache() }
+        val snapDensity = LocalDensity.current
+        val layoutDirection = LocalLayoutDirection.current
+        val styleHash = (look.ordinal * 31) xor
+            intensity.toBits() xor
+            (if (dark) 0x55555555 else 0) xor
+            ground.hashCode() xor
+            (accent.hashCode() * 7) xor
+            (partner.hashCode() * 13) xor
+            (glow.hashCode() * 19) xor
+            (ink.hashCode() * 23) xor
+            (density.toBits() * 29) xor
+            (scaleFactor.toBits() * 37)
 
         Spacer(
-            modifier = modifier
-                .reducedResolution(scaleFactor)
-                .drawWithCache {
-                    val w = size.width.coerceAtLeast(1f)
-                    val h = size.height.coerceAtLeast(1f)
-                    shader.setFloatUniform("uRes", w, h)
+            modifier = modifier.drawBehind {
+                if (size.width <= 1f || size.height <= 1f) return@drawBehind
+                val sw = max(1, (size.width * scaleFactor).roundToInt())
+                val sh = max(1, (size.height * scaleFactor).roundToInt())
+                val targetSize = IntSize(sw, sh)
+                val t = timeProvider()
+                if (cache.styleHash != styleHash || cache.size != targetSize || cache.time != t) {
+                    shader.setFloatUniform("uRes", sw.toFloat(), sh.toFloat())
                     shader.setFloatUniform("uIntensity", intensity)
                     shader.setFloatUniform("uDensity", density * scaleFactor)
                     shader.setFloatUniform("uDark", if (dark) 1f else 0f)
@@ -204,13 +233,24 @@ private fun LiveBackgroundShaderSurface(
                     shader.setFloatUniform("uInk", ink.red, ink.green, ink.blue, 1f)
                     shader.setFloatUniform("uEncode", 0f)
                     applyLookStaticUniforms(shader, look)
-                    onDrawBehind {
-                        val t = timeProvider()
-                        shader.setFloatUniform("uTime", t)
-                        applyLookFrameUniforms(shader, look, t)
-                        drawRect(brush = brush)
+                    shader.setFloatUniform("uTime", t)
+                    applyLookFrameUniforms(shader, look, t)
+                    val activeBrush = ShaderBrush(shader)
+                    shaderLayer.record(snapDensity, layoutDirection, targetSize) {
+                        drawRect(brush = activeBrush)
                     }
-                },
+                    cache.styleHash = styleHash
+                    cache.size = targetSize
+                    cache.time = t
+                }
+                scale(
+                    scaleX = size.width / sw.toFloat(),
+                    scaleY = size.height / sh.toFloat(),
+                    pivot = Offset.Zero,
+                ) {
+                    drawLayer(shaderLayer)
+                }
+            },
         )
     } else {
         val a = (0.14f * intensity).coerceIn(0.06f, 0.24f)
@@ -247,26 +287,16 @@ private fun easedGlow(color: Color, alpha: Float): Array<Pair<Float, Color>> {
     }
 }
 
-/**
- * Measures the child at [scale] of the available viewport and upscales its offscreen RenderNode
- * in hardware, running the fragment shader on `scale²` pixels (`LiveShaderLayer.kt`).
- */
-private fun Modifier.reducedResolution(scale: Float): Modifier =
-    layout { measurable, constraints ->
-        val w = constraints.maxWidth.takeIf { it != Constraints.Infinity } ?: constraints.minWidth
-        val h = constraints.maxHeight.takeIf { it != Constraints.Infinity } ?: constraints.minHeight
-        val sw = max(1, (w * scale).roundToInt())
-        val sh = max(1, (h * scale).roundToInt())
-        val placeable = measurable.measure(Constraints.fixed(sw, sh))
-        layout(w, h) {
-            placeable.placeWithLayer(0, 0) {
-                scaleX = w.toFloat() / sw
-                scaleY = h.toFloat() / sh
-                transformOrigin = TransformOrigin(0f, 0f)
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
-        }
-    }
+private class ShaderConfigTracker(
+    var signature: Int = 0,
+    var generation: Long = 1L,
+)
+
+private class ShaderRenderCache(
+    var styleHash: Int = 0,
+    var size: IntSize = IntSize.Zero,
+    var time: Float = Float.NaN,
+)
 
 private class LiveWave(
     private val mid: Float,
@@ -595,7 +625,7 @@ half4 main(float2 fragCoord) {
     float3 g = float3(uGlow.rgb);
     float haze = liveFbm(p * 1.5 + float2(t * 0.6, -t * 0.4));
     float side = smoothstep(0.25, 0.75, liveNoise(p * 0.8 + float2(t * 0.2, 3.0)));
-    float hz = smoothstep(0.3, 0.85, haze) * 0.11 * uIntensity;
+    float hz = smoothstep(0.25, 0.85, haze) * 0.14 * uIntensity;
     float3 col = liveGlow(ground, a, hz * (1.0 - side));
     col = liveGlow(col, b, hz * side);
     float aspect = uRes.x / uRes.y;
@@ -604,8 +634,8 @@ half4 main(float2 fragCoord) {
     float c1 = curtain(q + float2(0.37, 0.0), t * 0.8, 1.0);
     float fade = smoothstep(0.95, 0.15, p.y);
     float3 tint0 = mix(a, g, 0.5 + 0.5 * sin(q.x * 2.0 + t));
-    col = liveGlow(col, tint0, c0 * fade * 0.42 * uIntensity);
-    col = liveGlow(col, b, c1 * fade * 0.30 * uIntensity);
+    col = liveGlow(col, tint0, c0 * fade * 0.40 * uIntensity);
+    col = liveGlow(col, b, c1 * fade * 0.36 * uIntensity);
     return liveOut(col, fragCoord);
 }
 """
@@ -656,13 +686,13 @@ half4 main(float2 fragCoord) {
     q += 0.06 * (float2(liveNoise(q * 2.2 + t * 0.017), liveNoise(q * 2.2 + 9.0 - t * 0.013)) - 0.5);
     float3 a = float3(uAccent.rgb);
     float3 b = float3(uPartner.rgb);
-    float3 g = float3(uGlow.rgb);
-    float k = (0.21 + 0.015 * uBreath) * uIntensity;
+    float3 g = mix(mix(a, b, 0.5), float3(uGlow.rgb), 0.35);
+    float k = (0.26 + 0.02 * uBreath) * uIntensity;
     float3 col = float3(uGround.rgb);
-    col = liveGlow(col, a, pool(q, uP0, aspect, 0.20) * k);
-    col = liveGlow(col, b, pool(q, uP1, aspect, 0.22) * k);
-    col = liveGlow(col, g, pool(q, uP2, aspect, 0.17) * k * 0.8);
-    col = liveGlow(col, b, pool(q, uP3, aspect, 0.19) * k * 0.9);
+    col = liveGlow(col, a, pool(q, uP0, aspect, 0.28) * k);
+    col = liveGlow(col, b, pool(q, uP1, aspect, 0.30) * k);
+    col = liveGlow(col, g, pool(q, uP2, aspect, 0.26) * k * 0.90);
+    col = liveGlow(col, b, pool(q, uP3, aspect, 0.28) * k * 0.95);
     return liveOut(col, fragCoord);
 }
 """

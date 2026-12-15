@@ -113,7 +113,6 @@ fun Modifier.recordGlassBackdrop(
     }
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val srcLayer = rememberGraphicsLayer()
     val frostedLayer = rememberGraphicsLayer()
     val cache = remember { BackdropRecordCache() }
     val preset = AnoxStyle.glassLook
@@ -141,8 +140,8 @@ fun Modifier.recordGlassBackdrop(
             }
         }
         .drawWithContent {
+            this@drawWithContent.drawContent()
             if (size.width <= 1f || size.height <= 1f) {
-                drawContent()
                 return@drawWithContent
             }
             val fullSize = IntSize(
@@ -150,27 +149,21 @@ fun Modifier.recordGlassBackdrop(
                 max(1, size.height.roundToInt()),
             )
             val publishedLayer = if (isChromeBackdrop) state.chromeFrostedLayer else state.bgFrostedLayer
-            if (version >= 0L &&
+            val upToDate = version >= 0L &&
                 cache.version == version &&
                 cache.size == fullSize &&
                 cache.effect === renderEffect &&
                 publishedLayer === frostedLayer
-            ) {
-                drawLayer(srcLayer)
+            if (upToDate) {
                 return@drawWithContent
             }
 
             val snapDensity = Density(density.density, density.fontScale)
-            srcLayer.record(snapDensity, layoutDirection, fullSize) {
-                this@drawWithContent.drawContent()
-            }
-            drawLayer(srcLayer)
-
             val sw = max(1, (size.width * FROST_SCALE).roundToInt())
             val sh = max(1, (size.height * FROST_SCALE).roundToInt())
             frostedLayer.record(snapDensity, layoutDirection, IntSize(sw, sh)) {
                 scale(FROST_SCALE, FROST_SCALE, pivot = Offset.Zero) {
-                    drawLayer(srcLayer)
+                    this@drawWithContent.drawContent()
                 }
             }
             if (isChromeBackdrop) {

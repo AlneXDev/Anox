@@ -192,6 +192,7 @@ data class AnoxPaletteTokens(
     val codeKeyword: Color = accent,
     val codeString: Color = Color(0xFFEC7E65),
     val codeType: Color = partner,
+    val isFluidGradient: Boolean = false,
 )
 
 val DarkTokens = AnoxPaletteTokens(
@@ -263,6 +264,7 @@ object AnoxColor {
     val CodeKeyword: Color get() = active.codeKeyword
     val CodeString: Color get() = active.codeString
     val CodeType: Color get() = active.codeType
+    val IsFluidGradient: Boolean get() = active.isFluidGradient
 }
 
 /** 4 dp grid (scales cleanly under Compact fine-tune). */

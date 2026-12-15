@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Mirrors Tokens.kt. Keep in sync; there is exactly one source of truth per platform. -->
-    <color name="anox_bg_base">#070B10</color>
+    <color name="anox_bg_base">#071115</color>
 </resources>

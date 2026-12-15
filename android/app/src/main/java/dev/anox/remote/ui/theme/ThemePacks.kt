@@ -196,8 +196,8 @@ object ThemeCatalog {
     /** Hand-curated dual-mode theme palettes. */
     private val curatedSpecs: Map<ThemePack, DualCuratedSpec> = mapOf(
         ThemePack.Flux to DualCuratedSpec(
-            dark = CuratedPaletteSpec(0xFF1CD8FF, 0xFF7CF554, 0xFF146CFF, 0xFFF1F7FB, 0xFF070B10, 0xFF3CE68A),
-            light = CuratedPaletteSpec(0xFF0076D6, 0xFF0FA868, 0xFF146CFF, 0xFF0E1621, 0xFFF3F6FA, 0xFF0F824B),
+            dark = CuratedPaletteSpec(0xFF5CEEE0, 0xFFA4FA68, 0xFF39D2FF, 0xFFF0F9F8, 0xFF071115, 0xFF4CE892),
+            light = CuratedPaletteSpec(0xFF0B9E9A, 0xFF38C759, 0xFF1BA6D8, 0xFF0D1D1F, 0xFFECFBF7, 0xFF16A34A),
         ),
         ThemePack.Catppuccin to DualCuratedSpec(
             dark = CuratedPaletteSpec(0xFFCBA6F7, 0xFFB4BEFE, 0xFFF2B7C0, 0xFFCDD6F4, 0xFF181825, 0xFFA6E3A1),
@@ -391,7 +391,12 @@ object ThemeCatalog {
             withAccent
         }
 
-        val result = adjustForStyle(saverAdjusted, style, effectiveDark, oledBlack)
+        val styled = adjustForStyle(saverAdjusted, style, effectiveDark, oledBlack)
+        val result = if (pack == ThemePack.Flux && accent == ThemeAccent.Match) {
+            styled.copy(isFluidGradient = true)
+        } else {
+            styled
+        }
         if (key >= 0L) resolvedCache[key] = result
         return result
     }

@@ -134,7 +134,7 @@ fun PairSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(Color.Black.copy(alpha = 0.54f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

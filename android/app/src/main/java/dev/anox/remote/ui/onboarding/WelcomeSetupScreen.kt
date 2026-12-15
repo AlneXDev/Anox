@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -1087,17 +1088,32 @@ private fun WelcomePillCta(
     val fill = if (primary) AnoxColor.Accent else AnoxColor.Raised
     val fg = if (primary) AnoxColor.OnAccent else AnoxColor.TextPrimary
     val border = if (primary) Color.Transparent else AnoxColor.Hairline
+    val fluidPrimary = primary && AnoxColor.IsFluidGradient
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
-            .anoxSurface(
-                fill = fill,
-                borderColor = border,
-                radius = 999.dp,
-                selected = primary,
-                role = if (primary) SurfaceRoleKind.Floating else SurfaceRoleKind.Control,
+            .then(
+                if (fluidPrimary) {
+                    Modifier.background(
+                        brush = Brush.linearGradient(
+                            listOf(
+                                AnoxColor.Accent,
+                                lerp(AnoxColor.Accent, AnoxColor.Partner, 0.78f),
+                            ),
+                        ),
+                        shape = CircleShape,
+                    )
+                } else {
+                    Modifier.anoxSurface(
+                        fill = fill,
+                        borderColor = border,
+                        radius = 999.dp,
+                        selected = primary,
+                        role = if (primary) SurfaceRoleKind.Floating else SurfaceRoleKind.Control,
+                    )
+                },
             )
             .clip(CircleShape)
             .clickable(

@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -126,17 +127,29 @@ fun AnoxButton(
                 scaleY = scale
             }
             .then(
-                if (primary && enabled && AnoxStyle.isGlass) {
-                    // OnAccent is chosen for an opaque fill, even over a live backdrop.
-                    Modifier.background(background, RoundedCornerShape(AnoxRadius.sm))
-                } else {
-                    Modifier.anoxSurface(
-                        fill = background,
-                        borderColor = edge,
-                        radius = AnoxRadius.sm,
-                        pressed = pressed,
-                        selected = primary && !AnoxStyle.isBrutal && !AnoxStyle.isSignal,
-                    )
+                when {
+                    primary && enabled && AnoxColor.IsFluidGradient -> {
+                        val end = lerp(AnoxColor.Accent, AnoxColor.Partner, 0.78f)
+                        val startCol = if (pressed) lerp(AnoxColor.Accent, Color.Black, 0.16f) else AnoxColor.Accent
+                        val endCol = if (pressed) lerp(end, Color.Black, 0.16f) else end
+                        Modifier.background(
+                            brush = Brush.linearGradient(listOf(startCol, endCol)),
+                            shape = RoundedCornerShape(AnoxRadius.sm),
+                        )
+                    }
+                    primary && enabled && AnoxStyle.isGlass -> {
+                        // OnAccent is chosen for an opaque fill, even over a live backdrop.
+                        Modifier.background(background, RoundedCornerShape(AnoxRadius.sm))
+                    }
+                    else -> {
+                        Modifier.anoxSurface(
+                            fill = background,
+                            borderColor = edge,
+                            radius = AnoxRadius.sm,
+                            pressed = pressed,
+                            selected = primary && !AnoxStyle.isBrutal && !AnoxStyle.isSignal,
+                        )
+                    }
                 },
             )
             .clickable(
