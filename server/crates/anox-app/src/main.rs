@@ -24,15 +24,15 @@ mod theme;
 
 use ipc_client::{DashboardBridge, LiveState, WorkerAction};
 use theme::{
-    DesktopTheme, NavIcon, Palette, WindowControlKind, accent_pill_button, animated_pill_switch,
-    app_monogram_badge, apply_dark_theme, build_app_icon_rgba, chrome_window_button,
-    danger_pill_button, device_icon_badge, draw_ambient_backdrop, draw_glass_panel,
-    draw_hero_surface, file_ext_badge, get_or_build_qr_texture, glass_slider, group_action_row,
-    group_info_row, group_toggle_row, hairline_divider, install_system_fonts, paint_anox_badge,
-    paint_anox_logo, paint_anox_splash_mark, paint_check_icon, paint_live_link_visual,
-    paint_nav_icon, paint_shield_icon, paint_speaker_icon, primary_pill_button,
-    render_floating_toast, section_caption, semibold_font, status_chip, subtle_pill_button,
-    with_alpha,
+    DesktopTheme, NavIcon, Palette, TransportIcon, WindowControlKind, accent_pill_button,
+    animated_pill_switch, app_monogram_badge, apply_dark_theme, build_app_icon_rgba,
+    chrome_window_button, danger_pill_button, device_icon_badge, draw_ambient_backdrop,
+    draw_glass_panel, draw_hero_surface, file_ext_badge, get_or_build_qr_texture, glass_slider,
+    group_action_row, group_info_row, group_toggle_row, hairline_divider, install_system_fonts,
+    paint_anox_badge, paint_anox_logo, paint_anox_splash_mark, paint_check_icon,
+    paint_live_link_visual, paint_nav_icon, paint_shield_icon, paint_speaker_icon,
+    primary_pill_button, render_floating_toast, section_caption, semibold_font, status_chip,
+    subtle_pill_button, transport_icon_button, with_alpha,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -583,7 +583,7 @@ impl AnoxDashboardApp {
             win_rect.size(),
             Layout::left_to_right(Align::Min),
             |ui| {
-                let rail_rect = Rect::from_min_size(win_rect.min, Vec2::new(224.0, win_rect.height()));
+                let rail_rect = Rect::from_min_size(win_rect.min, Vec2::new(210.0, win_rect.height()));
                 ui.painter().rect_filled(rail_rect, CornerRadius::ZERO, p.rail_bg);
                 ui.painter().line_segment(
                     [
@@ -1146,11 +1146,11 @@ impl AnoxDashboardApp {
                     Color32::TRANSPARENT
                 };
                 if bg != Color32::TRANSPARENT {
-                    ui.painter().rect_filled(row_rect, CornerRadius::same(6), bg);
+                    ui.painter().rect_filled(row_rect, CornerRadius::same(8), bg);
                     if active {
                         let indicator = Rect::from_center_size(
                             Pos2::new(row_rect.left() + 4.5, row_rect.center().y),
-                            Vec2::new(3.0, 18.0),
+                            Vec2::new(3.0, 16.0),
                         );
                         ui.painter()
                             .rect_filled(indicator, CornerRadius::same(2), p.accent);
@@ -1214,11 +1214,11 @@ impl AnoxDashboardApp {
                 ui.add_space(3.0);
             }
 
-            // Structured Daemon Footer Card
-            let spacer = (ui.available_height() - 88.0).max(12.0);
+            // Sleek Daemon Dock Footer
+            let spacer = (ui.available_height() - 80.0).max(12.0);
             ui.add_space(spacer);
 
-            draw_glass_panel(ui, false, p, Some(Margin::same(12)), |ui| {
+            draw_glass_panel(ui, false, p, Some(Margin::same(11)), |ui| {
                 ui.horizontal(|ui| {
                     let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                     let dot_c = if snap.daemon_online { p.success } else { p.danger };
@@ -1469,11 +1469,12 @@ impl AnoxDashboardApp {
         let peer_ip = daemon.and_then(|d| d.connected_peer.as_deref());
         let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
 
+        // 1. Flagship Split Hero Stage (zero triple-nested boxes)
         draw_hero_surface(ui, p, Some(Margin::same(28)), |ui| {
             let total_w = ui.available_width();
-            let right_w = (total_w * 0.34).clamp(196.0, 226.0);
+            let right_w = (total_w * 0.34).clamp(192.0, 224.0);
             let gap = 28.0;
-            let left_w = (total_w - right_w - gap).max(260.0);
+            let left_w = (total_w - right_w - gap - 2.0).max(260.0);
 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -1484,9 +1485,9 @@ impl AnoxDashboardApp {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         ui.set_width(left_w);
                         ui.set_min_height(216.0);
-                        ui.add_space(10.0);
+                        ui.add_space(12.0);
 
-                        // Single crisp status pill + minimal descriptor
+                        // Single crisp eyebrow pill + quiet descriptor
                         ui.horizontal(|ui| {
                             match (snap.daemon_online, daemon, peer_ip) {
                                 (true, Some(_), Some(_)) => status_chip(ui, "CONNECTED", p.success),
@@ -1504,7 +1505,7 @@ impl AnoxDashboardApp {
                             );
                         });
 
-                        ui.add_space(14.0);
+                        ui.add_space(16.0);
                         let (headline, subline) = match (snap.daemon_online, daemon, peer_ip) {
                             (true, Some(_), Some(ip)) => (
                                 format!("Connected to {ip}"),
@@ -1513,12 +1514,12 @@ impl AnoxDashboardApp {
                             ),
                             (true, Some(d), None) if d.pairing_locked => (
                                 "New pairings paused.".to_owned(),
-                                "Only remembered trusted phones can connect while Pairing Lock is active."
+                                "Only remembered trusted phones can reconnect until Pairing Lock is off."
                                     .to_owned(),
                             ),
                             (true, Some(_), None) => (
                                 "Your PC, ready for Anox.".to_owned(),
-                                "Scan the QR code in the Anox app to pair over Wi-Fi, Tailscale, or Bluetooth."
+                                "Scan with Anox on Android for low-latency control over Wi-Fi, Tailscale, or Bluetooth."
                                     .to_owned(),
                             ),
                             (true, None, _) => (
@@ -1533,31 +1534,29 @@ impl AnoxDashboardApp {
                         };
                         ui.label(
                             RichText::new(headline)
-                                .font(semibold_font(25.5))
+                                .font(semibold_font(27.0))
                                 .color(p.text_primary),
                         );
-                        ui.add_space(5.0);
+                        ui.add_space(6.0);
                         ui.label(
                             RichText::new(subline)
                                 .size(13.0)
                                 .color(p.text_secondary),
                         );
 
-                        ui.add_space(22.0);
+                        ui.add_space(24.0);
                         ui.horizontal(|ui| {
                             if !snap.daemon_online {
                                 if primary_pill_button(ui, "Start Host", p).clicked() {
                                     self.bridge.send(WorkerAction::StartOrEnsureDaemon);
                                 }
-                                if subtle_pill_button(ui, "Settings", p).clicked() {
-                                    self.section = NavSection::Settings;
+                                if subtle_pill_button(ui, "Open Setup", p).clicked() {
+                                    self.welcome_step = WelcomeStep::Meet;
+                                    self.show_welcome = true;
                                 }
                             } else if let Some(ip) = peer_ip {
                                 if primary_pill_button(ui, "Devices & Security", p).clicked() {
                                     self.section = NavSection::DevicesInbox;
-                                }
-                                if subtle_pill_button(ui, "Open Pairing", p).clicked() {
-                                    self.section = NavSection::Overview;
                                 }
                                 if danger_pill_button(ui, "Disconnect", p).clicked() {
                                     self.bridge
@@ -1579,26 +1578,26 @@ impl AnoxDashboardApp {
                     },
                 );
 
-                ui.add_space(gap);
+                // Subtle vertical hairline divider cleanly separating editorial side from QR pedestal
+                ui.add_space(gap * 0.5);
+                let (sep_r, _) = ui.allocate_exact_size(Vec2::new(1.0, 206.0), Sense::hover());
+                ui.painter().line_segment(
+                    [sep_r.center_top(), sep_r.center_bottom()],
+                    Stroke::new(1.0, p.hairline),
+                );
+                ui.add_space(gap * 0.5);
+
                 let stage_resp = Frame::NONE
-                    .fill(if p.is_light {
-                        with_alpha(p.control_fill, 130)
-                    } else {
-                        with_alpha(p.ground, 160)
-                    })
-                    .stroke(Stroke::new(1.0, p.rim_subtle))
-                    .corner_radius(CornerRadius::same(12))
-                    .inner_margin(Margin::same(14))
                     .show(ui, |ui| {
-                        ui.set_width((right_w - 28.0).max(158.0));
+                        ui.set_width(right_w);
                         ui.vertical_centered(|ui| {
                             if let (true, Some(d), None) = (snap.daemon_online, daemon, peer_ip) {
-                                let qr_sz = (right_w - 42.0).min(168.0);
+                                let qr_sz = (right_w - 20.0).min(164.0);
                                 self.render_qr_card(ui, &d.pair_uri, &snap.qr_modules, qr_sz, p);
                                 ui.add_space(10.0);
                                 ui.label(
                                     RichText::new(&d.pair_code)
-                                        .font(FontId::new(16.0, FontFamily::Monospace))
+                                        .font(FontId::new(17.5, FontFamily::Monospace))
                                         .color(p.text_primary)
                                         .strong(),
                                 );
@@ -1616,9 +1615,9 @@ impl AnoxDashboardApp {
                                 } else {
                                     0.0
                                 };
-                                ui.add_space(10.0);
+                                ui.add_space(16.0);
                                 let (vis_rect, _) = ui.allocate_exact_size(
-                                    Vec2::new((right_w - 44.0).max(120.0), 132.0),
+                                    Vec2::new((right_w - 24.0).max(120.0), 134.0),
                                     Sense::hover(),
                                 );
                                 paint_live_link_visual(ui.painter(), vis_rect, connected, pulse, p);
@@ -1634,7 +1633,7 @@ impl AnoxDashboardApp {
                                     ),
                                     (true, None, _) => (
                                         "Connecting…".to_string(),
-                                        "Probing host".to_string(),
+                                        "Probing local host".to_string(),
                                     ),
                                     _ => (
                                         "Host Offline".to_string(),
@@ -1643,12 +1642,12 @@ impl AnoxDashboardApp {
                                 };
                                 ui.label(
                                     RichText::new(title)
-                                        .font(semibold_font(13.0))
+                                        .font(semibold_font(13.5))
                                         .color(if connected { p.success } else { p.text_primary }),
                                 );
                                 ui.label(
                                     RichText::new(sub)
-                                        .size(11.0)
+                                        .size(11.5)
                                         .color(p.text_tertiary),
                                 );
                             }
@@ -1672,12 +1671,12 @@ impl AnoxDashboardApp {
 
         ui.add_space(18.0);
 
-        let panel_margin = Margin::same(if ui.available_width() < 690.0 { 12 } else { 18 });
-        ui.columns(3, |cols| {
-            // Card 1: Now Playing & Quick Transport
+        // 2. Spacious 2-Column Executive Bento Row (Now Playing + Active Displays)
+        ui.columns(2, |cols| {
+            // Left Bento: Now Playing Studio Card
             cols[0].vertical(|ui| {
-                draw_glass_panel(ui, false, p, Some(panel_margin), |ui| {
-                    ui.set_min_height(190.0);
+                draw_glass_panel(ui, false, p, Some(Margin::same(22)), |ui| {
+                    ui.set_min_height(176.0);
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new("Now Playing")
@@ -1694,32 +1693,32 @@ impl AnoxDashboardApp {
                         });
                     });
 
-                    ui.add_space(12.0);
+                    ui.add_space(14.0);
 
                     if let Some(sel) = snap.media.selected.as_ref() {
                         let title = if sel.title.is_empty() {
                             friendly_app_label(&sel.app).to_string()
                         } else {
-                            truncate(&sel.title, 26)
+                            truncate(&sel.title, 42)
                         };
                         let meta = if sel.artist.is_empty() {
                             friendly_app_label(&sel.app).to_string()
                         } else {
                             format!(
                                 "{} · {}",
-                                truncate(&sel.artist, 18),
+                                truncate(&sel.artist, 28),
                                 friendly_app_label(&sel.app)
                             )
                         };
                         ui.label(
                             RichText::new(title)
-                                .font(semibold_font(15.0))
+                                .font(semibold_font(16.0))
                                 .color(p.text_primary),
                         );
                         ui.add_space(3.0);
                         ui.label(RichText::new(meta).size(12.0).color(p.text_secondary));
                         if sel.duration_ms > 0 {
-                            ui.add_space(10.0);
+                            ui.add_space(12.0);
                             let frac = (sel.position_ms as f32 / sel.duration_ms.max(1) as f32)
                                 .clamp(0.0, 1.0);
                             let (bar_r, _) = ui.allocate_exact_size(
@@ -1739,45 +1738,54 @@ impl AnoxDashboardApp {
                                     p.accent,
                                 );
                             }
-                            ui.add_space(13.0);
+                            ui.add_space(14.0);
                         } else {
                             ui.add_space(26.0);
                         }
                         let tid = Some(sel.id.clone());
                         ui.horizontal(|ui| {
-                            if subtle_pill_button(ui, "Prev", p).clicked() {
+                            if transport_icon_button(ui, TransportIcon::Prev, false, p).clicked() {
                                 self.bridge.send(WorkerAction::MediaTransport {
                                     cmd: "prev".into(),
                                     target_id: tid.clone(),
                                 });
                             }
-                            let play_lbl = if sel.playing { "Pause" } else { "Play" };
-                            if primary_pill_button(ui, play_lbl, p).clicked() {
+                            let play_kind = if sel.playing {
+                                TransportIcon::Pause
+                            } else {
+                                TransportIcon::Play
+                            };
+                            if transport_icon_button(ui, play_kind, true, p).clicked() {
                                 self.bridge.send(WorkerAction::MediaTransport {
                                     cmd: "play_pause".into(),
                                     target_id: tid.clone(),
                                 });
                             }
-                            if subtle_pill_button(ui, "Next", p).clicked() {
+                            if transport_icon_button(ui, TransportIcon::Next, false, p).clicked() {
                                 self.bridge.send(WorkerAction::MediaTransport {
                                     cmd: "next".into(),
                                     target_id: tid,
                                 });
                             }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if subtle_pill_button(ui, "Mixer →", p).clicked() {
+                                    self.section = NavSection::Media;
+                                }
+                            });
                         });
                     } else {
                         ui.label(
                             RichText::new("No active media")
-                                .font(semibold_font(14.5))
+                                .font(semibold_font(15.5))
                                 .color(p.text_primary),
                         );
                         ui.add_space(4.0);
                         ui.label(
                             RichText::new("Play music or video on Windows to control tracks and per-app audio.")
-                                .size(12.0)
+                                .size(12.5)
                                 .color(p.text_secondary),
                         );
-                        ui.add_space(22.0);
+                        ui.add_space(28.0);
                         if subtle_pill_button(ui, "Open Mixer →", p).clicked() {
                             self.section = NavSection::Media;
                         }
@@ -1785,10 +1793,10 @@ impl AnoxDashboardApp {
                 });
             });
 
-            // Card 2: Displays & Windows Mini Preview
+            // Right Bento: Active Displays & Window Focus
             cols[1].vertical(|ui| {
-                draw_glass_panel(ui, false, p, Some(panel_margin), |ui| {
-                    ui.set_min_height(190.0);
+                draw_glass_panel(ui, false, p, Some(Margin::same(22)), |ui| {
+                    ui.set_min_height(176.0);
                     let mon_n = snap.monitors.len();
                     let win_n = snap.apps.iter().filter(|a| a.running).count();
                     ui.horizontal(|ui| {
@@ -1799,24 +1807,24 @@ impl AnoxDashboardApp {
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
-                                RichText::new(format!("{mon_n} screen(s)"))
+                                RichText::new(format!("{mon_n} screen(s) · {win_n} open"))
                                     .size(11.5)
                                     .color(p.text_tertiary),
                             );
                         });
                     });
 
-                    ui.add_space(10.0);
+                    ui.add_space(12.0);
                     let (canvas, _) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 74.0),
+                        Vec2::new(ui.available_width(), 82.0),
                         Sense::hover(),
                     );
                     let map_bg = if p.is_light {
                         p.control_fill
                     } else {
-                        with_alpha(p.ground, 180)
+                        with_alpha(p.ground, 195)
                     };
-                    ui.painter().rect_filled(canvas, CornerRadius::same(12), map_bg);
+                    ui.painter().rect_filled(canvas, CornerRadius::same(10), map_bg);
 
                     if !snap.monitors.is_empty() {
                         let min_x = snap.monitors.iter().map(|m| m.x).min().unwrap_or(0) as f32;
@@ -1827,7 +1835,7 @@ impl AnoxDashboardApp {
                             snap.monitors.iter().map(|m| m.bottom()).max().unwrap_or(1080) as f32;
                         let span_w = (max_x - min_x).max(1.0);
                         let span_h = (max_y - min_y).max(1.0);
-                        let inner = canvas.shrink(10.0);
+                        let inner = canvas.shrink(12.0);
                         let scale = (inner.width() / span_w).min(inner.height() / span_h);
                         let origin = Pos2::new(
                             inner.center().x - (span_w * scale) * 0.5,
@@ -1840,8 +1848,8 @@ impl AnoxDashboardApp {
                                     origin.y + ((m.y as f32 - min_y) * scale),
                                 ),
                                 Vec2::new(
-                                    ((m.width as f32 * scale) - 4.0).max(14.0),
-                                    ((m.height as f32 * scale) - 4.0).max(12.0),
+                                    ((m.width as f32 * scale) - 5.0).max(18.0),
+                                    ((m.height as f32 * scale) - 5.0).max(14.0),
                                 ),
                             );
                             let m_click = ui
@@ -1855,16 +1863,16 @@ impl AnoxDashboardApp {
                             let hov = m_click.hovered();
                             ui.painter().rect(
                                 mr,
-                                CornerRadius::same(5),
+                                CornerRadius::same(6),
                                 if hov || m.primary {
-                                    with_alpha(p.accent, if hov { 52 } else { 36 })
+                                    with_alpha(p.accent, if hov { 48 } else { 32 })
                                 } else {
                                     p.control_fill
                                 },
                                 Stroke::new(
                                     1.0,
                                     if hov || m.primary {
-                                        with_alpha(p.accent, 185)
+                                        with_alpha(p.accent, 180)
                                     } else {
                                         p.rim_subtle
                                     },
@@ -1872,8 +1880,8 @@ impl AnoxDashboardApp {
                                 StrokeKind::Inside,
                             );
                             let tb = Rect::from_min_max(
-                                Pos2::new(mr.left() + 5.0, mr.bottom() - 4.5),
-                                Pos2::new(mr.right() - 5.0, mr.bottom() - 3.0),
+                                Pos2::new(mr.left() + 6.0, mr.bottom() - 4.5),
+                                Pos2::new(mr.right() - 6.0, mr.bottom() - 3.0),
                             );
                             ui.painter().rect_filled(
                                 tb,
@@ -1889,15 +1897,15 @@ impl AnoxDashboardApp {
                         }
                     }
 
-                    ui.add_space(12.0);
+                    ui.add_space(14.0);
                     ui.horizontal(|ui| {
                         let focus_lbl = daemon
                             .and_then(|d| d.foreground_app.as_deref())
                             .map(friendly_app_label)
-                            .map(|f| format!("{win_n} apps · {f}"))
-                            .unwrap_or_else(|| format!("{win_n} open windows"));
+                            .map(|f| format!("Active: {f}"))
+                            .unwrap_or_else(|| "Click a screen to center cursor".to_string());
                         ui.label(
-                            RichText::new(truncate(&focus_lbl, 22))
+                            RichText::new(truncate(&focus_lbl, 28))
                                 .size(12.0)
                                 .color(p.text_secondary),
                         );
@@ -1909,105 +1917,68 @@ impl AnoxDashboardApp {
                     });
                 });
             });
+        });
 
-            // Card 3: Quick Controls & Shield
-            cols[2].vertical(|ui| {
-                draw_glass_panel(ui, false, p, Some(panel_margin), |ui| {
-                    ui.set_min_height(190.0);
-                    let saved_n = daemon.map(|d| d.trusted_ids.len()).unwrap_or(0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new("Quick Controls")
-                                .font(semibold_font(13.5))
-                                .color(p.text_primary),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(format!("{saved_n} trusted"))
-                                    .size(11.5)
-                                    .color(p.text_tertiary),
-                            );
-                        });
-                    });
-
-                    ui.add_space(14.0);
-                    if let Some(d) = daemon {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("Edge Wrap")
-                                    .size(12.5)
-                                    .color(p.text_primary),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if animated_pill_switch(ui, "home-edge-wrap", d.edge_wrap, p)
-                                    .clicked()
-                                {
-                                    self.bridge.send(WorkerAction::DaemonCmd(
-                                        DaemonCommand::SetEdgeWrap {
-                                            enabled: !d.edge_wrap,
-                                        },
-                                    ));
-                                }
-                            });
-                        });
-                        ui.add_space(10.0);
-                        hairline_divider(ui, 0.0, p);
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("Clipboard Sync")
-                                    .size(12.5)
-                                    .color(p.text_primary),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if animated_pill_switch(
-                                    ui,
-                                    "home-clipboard",
-                                    d.clipboard_enabled,
-                                    p,
-                                )
-                                .clicked()
-                                {
-                                    self.bridge.send(WorkerAction::DaemonCmd(
-                                        DaemonCommand::SetClipboardEnabled {
-                                            enabled: !d.clipboard_enabled,
-                                        },
-                                    ));
-                                }
-                            });
-                        });
-                        ui.add_space(20.0);
-                        ui.horizontal(|ui| {
-                            if subtle_pill_button(ui, "Release Keys", p).clicked() {
-                                self.bridge
-                                    .send(WorkerAction::DaemonCmd(DaemonCommand::ReleaseStuckKeys));
-                            }
-                            if let Some(ref dl) = d.downloads_dir
-                                && subtle_pill_button(ui, "Inbox", p).clicked()
-                            {
-                                open_path_in_shell(dl);
-                            }
-                        });
-                    } else {
-                        ui.label(
-                            RichText::new("Host service offline")
-                                .font(semibold_font(14.0))
-                                .color(p.text_primary),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new("Start anox-host.exe to toggle clipboard sync, edge wrap, and pairing.")
-                                .size(12.0)
-                                .color(p.text_secondary),
-                        );
-                        ui.add_space(22.0);
-                        if primary_pill_button(ui, "Start Host", p).clicked() {
-                            self.bridge.send(WorkerAction::StartOrEnsureDaemon);
-                        }
+        // 3. Slim Full-Width Quick Control Dock Strip
+        if let Some(d) = daemon {
+            ui.add_space(16.0);
+            draw_glass_panel(ui, false, p, Some(Margin::symmetric(20, 12)), |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Edge Wrap")
+                            .font(semibold_font(12.5))
+                            .color(p.text_primary),
+                    );
+                    if animated_pill_switch(ui, "home-edge-wrap", d.edge_wrap, p).clicked() {
+                        self.bridge.send(WorkerAction::DaemonCmd(
+                            DaemonCommand::SetEdgeWrap {
+                                enabled: !d.edge_wrap,
+                            },
+                        ));
                     }
+
+                    ui.add_space(18.0);
+                    ui.label(
+                        RichText::new("Clipboard Sync")
+                            .font(semibold_font(12.5))
+                            .color(p.text_primary),
+                    );
+                    if animated_pill_switch(ui, "home-clipboard", d.clipboard_enabled, p).clicked() {
+                        self.bridge.send(WorkerAction::DaemonCmd(
+                            DaemonCommand::SetClipboardEnabled {
+                                enabled: !d.clipboard_enabled,
+                            },
+                        ));
+                    }
+
+                    ui.add_space(18.0);
+                    ui.label(
+                        RichText::new("Pairing Lock")
+                            .font(semibold_font(12.5))
+                            .color(if d.pairing_locked { p.danger } else { p.text_primary }),
+                    );
+                    if animated_pill_switch(ui, "home-pair-lock", d.pairing_locked, p).clicked() {
+                        self.bridge.send(WorkerAction::DaemonCmd(
+                            DaemonCommand::SetPairingLocked {
+                                enabled: !d.pairing_locked,
+                            },
+                        ));
+                    }
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if let Some(ref dl) = d.downloads_dir
+                            && subtle_pill_button(ui, "Inbox", p).clicked()
+                        {
+                            open_path_in_shell(dl);
+                        }
+                        if subtle_pill_button(ui, "Release Keys", p).clicked() {
+                            self.bridge
+                                .send(WorkerAction::DaemonCmd(DaemonCommand::ReleaseStuckKeys));
+                        }
+                    });
                 });
             });
-        });
+        }
     }
 
     fn render_overview(
@@ -2378,20 +2349,24 @@ impl AnoxDashboardApp {
                                 target_id: tid.clone(),
                             });
                         }
-                        if subtle_pill_button(ui, "Prev", p).clicked() {
+                        if transport_icon_button(ui, TransportIcon::Prev, false, p).clicked() {
                             self.bridge.send(WorkerAction::MediaTransport {
                                 cmd: "prev".into(),
                                 target_id: tid.clone(),
                             });
                         }
-                        let play_lbl = if sel.playing { "Pause" } else { "Play" };
-                        if primary_pill_button(ui, play_lbl, p).clicked() {
+                        let play_kind = if sel.playing {
+                            TransportIcon::Pause
+                        } else {
+                            TransportIcon::Play
+                        };
+                        if transport_icon_button(ui, play_kind, true, p).clicked() {
                             self.bridge.send(WorkerAction::MediaTransport {
                                 cmd: "play_pause".into(),
                                 target_id: tid.clone(),
                             });
                         }
-                        if subtle_pill_button(ui, "Next", p).clicked() {
+                        if transport_icon_button(ui, TransportIcon::Next, false, p).clicked() {
                             self.bridge.send(WorkerAction::MediaTransport {
                                 cmd: "next".into(),
                                 target_id: tid.clone(),

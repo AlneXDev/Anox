@@ -18,6 +18,14 @@ pub enum DesktopTheme {
     Ocean,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportIcon {
+    Prev,
+    Play,
+    Pause,
+    Next,
+}
+
 impl DesktopTheme {
     pub const ALL: [Self; 4] = [Self::Anox, Self::Paper, Self::Forest, Self::Ocean];
 
@@ -70,79 +78,79 @@ impl DesktopTheme {
         match self {
             Self::Anox => Palette {
                 is_light: false,
-                ground: Color32::from_rgb(0x08, 0x09, 0x0C),
-                rail_bg: Color32::from_rgba_unmultiplied(0x0C, 0x0D, 0x11, 244),
-                glass_fill: Color32::from_rgba_unmultiplied(0x12, 0x14, 0x19, 224),
-                glass_chrome: Color32::from_rgba_unmultiplied(0x16, 0x19, 0x20, 240),
-                control_fill: Color32::from_rgba_unmultiplied(0x1B, 0x1E, 0x26, 220),
-                control_hover: Color32::from_rgba_unmultiplied(0x25, 0x29, 0x33, 240),
-                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 14),
-                rim_subtle: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 22),
-                accent: Color32::from_rgb(0xF2, 0xF4, 0xF7),
-                on_accent: Color32::from_rgb(0x0A, 0x0B, 0x0E),
-                partner: Color32::from_rgb(0x7B, 0x86, 0x99),
-                success: Color32::from_rgb(0x34, 0xD3, 0x99),
-                danger: Color32::from_rgb(0xF8, 0x71, 0x71),
-                text_primary: Color32::from_rgb(0xF5, 0xF6, 0xF8),
-                text_secondary: Color32::from_rgb(0x98, 0x9F, 0xAB),
-                text_tertiary: Color32::from_rgb(0x86, 0x90, 0x9F),
+                ground: Color32::from_rgb(0x07, 0x08, 0x0B),
+                rail_bg: Color32::from_rgba_unmultiplied(0x0B, 0x0C, 0x10, 248),
+                glass_fill: Color32::from_rgba_unmultiplied(0x11, 0x13, 0x18, 234),
+                glass_chrome: Color32::from_rgba_unmultiplied(0x15, 0x18, 0x1F, 244),
+                control_fill: Color32::from_rgba_unmultiplied(0x1C, 0x20, 0x29, 224),
+                control_hover: Color32::from_rgba_unmultiplied(0x27, 0x2C, 0x38, 242),
+                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 13),
+                rim_subtle: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 20),
+                accent: Color32::from_rgb(0xE8, 0xED, 0xF5),
+                on_accent: Color32::from_rgb(0x09, 0x0A, 0x0D),
+                partner: Color32::from_rgb(0x7E, 0x94, 0xB8),
+                success: Color32::from_rgb(0x36, 0xD7, 0x9B),
+                danger: Color32::from_rgb(0xF5, 0x72, 0x72),
+                text_primary: Color32::from_rgb(0xF3, 0xF5, 0xF8),
+                text_secondary: Color32::from_rgb(0x98, 0xA0, 0xAE),
+                text_tertiary: Color32::from_rgb(0x6D, 0x76, 0x85),
             },
             Self::Paper => Palette {
                 is_light: true,
-                ground: Color32::from_rgb(0xF4, 0xF5, 0xF7),
-                rail_bg: Color32::from_rgba_unmultiplied(0xEE, 0xF0, 0xF3, 246),
-                glass_fill: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 242),
-                glass_chrome: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 250),
-                control_fill: Color32::from_rgba_unmultiplied(0xE8, 0xEB, 0xEF, 220),
-                control_hover: Color32::from_rgba_unmultiplied(0xDD, 0xE2, 0xE8, 240),
-                hairline: Color32::from_rgba_unmultiplied(0x0B, 0x0E, 0x14, 18),
+                ground: Color32::from_rgb(0xF3, 0xF5, 0xF8),
+                rail_bg: Color32::from_rgba_unmultiplied(0xEC, 0xEF, 0xF3, 248),
+                glass_fill: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 246),
+                glass_chrome: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 252),
+                control_fill: Color32::from_rgba_unmultiplied(0xE9, 0xEC, 0xF1, 228),
+                control_hover: Color32::from_rgba_unmultiplied(0xDE, 0xE3, 0xEB, 244),
+                hairline: Color32::from_rgba_unmultiplied(0x0B, 0x0E, 0x14, 16),
                 rim_subtle: Color32::from_rgba_unmultiplied(0x0B, 0x0E, 0x14, 24),
-                accent: Color32::from_rgb(0x11, 0x14, 0x18),
-                on_accent: Color32::from_rgb(0xF8, 0xF9, 0xFA),
-                partner: Color32::from_rgb(0x6C, 0x74, 0x82),
-                success: Color32::from_rgb(0x08, 0x76, 0x50),
+                accent: Color32::from_rgb(0x13, 0x16, 0x1C),
+                on_accent: Color32::from_rgb(0xF9, 0xFA, 0xFC),
+                partner: Color32::from_rgb(0x5E, 0x6A, 0x7E),
+                success: Color32::from_rgb(0x0A, 0x7B, 0x54),
                 danger: Color32::from_rgb(0xD9, 0x3D, 0x4C),
-                text_primary: Color32::from_rgb(0x11, 0x14, 0x18),
-                text_secondary: Color32::from_rgb(0x58, 0x60, 0x6D),
-                text_tertiary: Color32::from_rgb(0x62, 0x6B, 0x79),
+                text_primary: Color32::from_rgb(0x10, 0x13, 0x18),
+                text_secondary: Color32::from_rgb(0x56, 0x5F, 0x6C),
+                text_tertiary: Color32::from_rgb(0x7B, 0x84, 0x92),
             },
             Self::Forest => Palette {
                 is_light: false,
-                ground: Color32::from_rgb(0x06, 0x0C, 0x09),
-                rail_bg: Color32::from_rgba_unmultiplied(0x0A, 0x14, 0x0F, 240),
-                glass_fill: Color32::from_rgba_unmultiplied(0x0E, 0x1B, 0x14, 222),
-                glass_chrome: Color32::from_rgba_unmultiplied(0x12, 0x22, 0x1A, 238),
-                control_fill: Color32::from_rgba_unmultiplied(0x16, 0x28, 0x1F, 220),
-                control_hover: Color32::from_rgba_unmultiplied(0x1F, 0x36, 0x2A, 238),
-                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 15),
-                rim_subtle: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 22),
-                accent: Color32::from_rgb(0x34, 0xD3, 0x87),
+                ground: Color32::from_rgb(0x07, 0x0B, 0x09),
+                rail_bg: Color32::from_rgba_unmultiplied(0x0A, 0x10, 0x0D, 246),
+                glass_fill: Color32::from_rgba_unmultiplied(0x0F, 0x16, 0x13, 232),
+                glass_chrome: Color32::from_rgba_unmultiplied(0x13, 0x1C, 0x17, 244),
+                control_fill: Color32::from_rgba_unmultiplied(0x19, 0x24, 0x1E, 224),
+                control_hover: Color32::from_rgba_unmultiplied(0x22, 0x32, 0x29, 242),
+                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 13),
+                rim_subtle: Color32::from_rgba_unmultiplied(0x3C, 0xE0, 0x94, 26),
+                accent: Color32::from_rgb(0x3C, 0xE0, 0x94),
                 on_accent: Color32::from_rgb(0x05, 0x14, 0x0C),
-                partner: Color32::from_rgb(0x1B, 0x9C, 0x62),
-                success: Color32::from_rgb(0x34, 0xD3, 0x99),
-                danger: Color32::from_rgb(0xF8, 0x71, 0x71),
+                partner: Color32::from_rgb(0x23, 0xA8, 0x73),
+                success: Color32::from_rgb(0x3C, 0xE0, 0x94),
+                danger: Color32::from_rgb(0xF5, 0x72, 0x72),
                 text_primary: Color32::from_rgb(0xF2, 0xF6, 0xF4),
-                text_secondary: Color32::from_rgb(0x98, 0xAC, 0xA2),
-                text_tertiary: Color32::from_rgb(0x82, 0x99, 0x8E),
+                text_secondary: Color32::from_rgb(0x94, 0xA6, 0x9D),
+                text_tertiary: Color32::from_rgb(0x69, 0x7D, 0x73),
             },
             Self::Ocean => Palette {
                 is_light: false,
-                ground: Color32::from_rgb(0x06, 0x0B, 0x13),
-                rail_bg: Color32::from_rgba_unmultiplied(0x0A, 0x12, 0x1D, 240),
-                glass_fill: Color32::from_rgba_unmultiplied(0x0E, 0x19, 0x28, 222),
-                glass_chrome: Color32::from_rgba_unmultiplied(0x13, 0x21, 0x33, 238),
-                control_fill: Color32::from_rgba_unmultiplied(0x17, 0x28, 0x3D, 220),
-                control_hover: Color32::from_rgba_unmultiplied(0x1F, 0x34, 0x4E, 238),
-                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 15),
-                rim_subtle: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 22),
-                accent: Color32::from_rgb(0x52, 0xB8, 0xFF),
-                on_accent: Color32::from_rgb(0x06, 0x13, 0x20),
-                partner: Color32::from_rgb(0x2E, 0xD4, 0xC6),
-                success: Color32::from_rgb(0x34, 0xD3, 0x99),
-                danger: Color32::from_rgb(0xF8, 0x71, 0x71),
+                ground: Color32::from_rgb(0x07, 0x0A, 0x10),
+                rail_bg: Color32::from_rgba_unmultiplied(0x0A, 0x0F, 0x17, 246),
+                glass_fill: Color32::from_rgba_unmultiplied(0x0F, 0x16, 0x21, 232),
+                glass_chrome: Color32::from_rgba_unmultiplied(0x13, 0x1C, 0x2A, 244),
+                control_fill: Color32::from_rgba_unmultiplied(0x1A, 0x24, 0x35, 224),
+                control_hover: Color32::from_rgba_unmultiplied(0x23, 0x31, 0x47, 242),
+                hairline: Color32::from_rgba_unmultiplied(0xFF, 0xFF, 0xFF, 13),
+                rim_subtle: Color32::from_rgba_unmultiplied(0x5B, 0xBF, 0xFF, 28),
+                accent: Color32::from_rgb(0x5B, 0xBF, 0xFF),
+                on_accent: Color32::from_rgb(0x06, 0x12, 0x1F),
+                partner: Color32::from_rgb(0x35, 0xD6, 0xC8),
+                success: Color32::from_rgb(0x36, 0xD7, 0x9B),
+                danger: Color32::from_rgb(0xF5, 0x72, 0x72),
                 text_primary: Color32::from_rgb(0xF0, 0xF5, 0xFA),
-                text_secondary: Color32::from_rgb(0x94, 0xA8, 0xBE),
-                text_tertiary: Color32::from_rgb(0x80, 0x96, 0xAE),
+                text_secondary: Color32::from_rgb(0x92, 0xA4, 0xBA),
+                text_tertiary: Color32::from_rgb(0x68, 0x7C, 0x93),
             },
         }
     }
@@ -365,7 +373,7 @@ pub fn draw_glass_panel(
     let resp = Frame::NONE
         .fill(if chrome { p.glass_chrome } else { p.glass_fill })
         .stroke(Stroke::new(1.0, p.rim_subtle))
-        .corner_radius(CornerRadius::same(11))
+        .corner_radius(CornerRadius::same(12))
         .inner_margin(custom_margin.unwrap_or_else(|| Margin::same(20)))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -378,10 +386,10 @@ pub fn draw_glass_panel(
             255,
             255,
             255,
-            if p.is_light { 120 } else { 14 },
+            if p.is_light { 130 } else { 15 },
         );
         ui.painter().line_segment(
-            [Pos2::new(r.left() + 12.0, r.top() + 0.5), Pos2::new(r.right() - 12.0, r.top() + 0.5)],
+            [Pos2::new(r.left() + 14.0, r.top() + 0.5), Pos2::new(r.right() - 14.0, r.top() + 0.5)],
             Stroke::new(1.0, top_col),
         );
     }
@@ -393,15 +401,6 @@ pub fn draw_hero_surface(
     custom_margin: Option<Margin>,
     content: impl FnOnce(&mut egui::Ui),
 ) -> egui::Response {
-    let outer = ui.available_rect_before_wrap();
-    if outer.width() > 40.0 {
-        // Subtle ambient elevation shadow reserved before framing the hero card.
-        ui.painter().rect_filled(
-            Rect::from_min_size(outer.min + Vec2::new(0.0, 6.0), Vec2::new(outer.width(), 24.0)),
-            CornerRadius::same(16),
-            Color32::from_rgba_unmultiplied(0, 0, 0, if p.is_light { 10 } else { 28 }),
-        );
-    }
     let resp = Frame::NONE
         .fill(p.glass_chrome)
         .stroke(Stroke::new(
@@ -409,10 +408,10 @@ pub fn draw_hero_surface(
             if p.is_light {
                 p.rim_subtle
             } else {
-                with_alpha(p.accent, 30)
+                with_alpha(p.accent, 32)
             },
         ))
-        .corner_radius(CornerRadius::same(14))
+        .corner_radius(CornerRadius::same(16))
         .inner_margin(custom_margin.unwrap_or_else(|| Margin::same(28)))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -421,11 +420,12 @@ pub fn draw_hero_surface(
         .response;
     let r = resp.rect;
     if r.width() > 40.0 {
+        // Subtle ambient top rim highlight across hero.
         ui.painter().line_segment(
-            [Pos2::new(r.left() + 18.0, r.top() + 0.5), Pos2::new(r.right() - 18.0, r.top() + 0.5)],
+            [Pos2::new(r.left() + 20.0, r.top() + 0.5), Pos2::new(r.right() - 20.0, r.top() + 0.5)],
             Stroke::new(
                 1.0,
-                with_alpha(p.accent, if p.is_light { 45 } else { 36 }),
+                with_alpha(p.accent, if p.is_light { 45 } else { 42 }),
             ),
         );
     }
@@ -904,9 +904,85 @@ fn desktop_button(
         egui::Button::new(text)
             .fill(fill)
             .stroke(stroke)
-            .corner_radius(CornerRadius::same(6))
-            .min_size(Vec2::new(0.0, 32.0)),
+            .corner_radius(CornerRadius::same(8))
+            .min_size(Vec2::new(0.0, 34.0)),
     )
+}
+
+/// Crisp geometric transport icon button (`|<`, `▶`, `⏸`, `>|`) painted via `Painter`.
+pub fn transport_icon_button(
+    ui: &mut egui::Ui,
+    kind: TransportIcon,
+    primary: bool,
+    p: Palette,
+) -> egui::Response {
+    let size = if primary { Vec2::new(40.0, 32.0) } else { Vec2::new(34.0, 32.0) };
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let hov = resp.hovered();
+    let fill = if primary {
+        if hov { blend_color(p.accent, Color32::WHITE, if p.is_light { 0.08 } else { 0.10 }) } else { p.accent }
+    } else if hov {
+        p.control_hover
+    } else {
+        p.control_fill
+    };
+    let fg = if primary { p.on_accent } else { p.text_primary };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(8),
+        fill,
+        if primary { Stroke::NONE } else { Stroke::new(1.0, p.rim_subtle) },
+        StrokeKind::Inside,
+    );
+    let c = rect.center();
+    let tri = |pts: [Pos2; 3]| {
+        ui.painter()
+            .add(Shape::convex_polygon(pts.to_vec(), fg, Stroke::NONE));
+    };
+    match kind {
+        TransportIcon::Play => {
+            tri([
+                Pos2::new(c.x - 4.0, c.y - 5.5),
+                Pos2::new(c.x + 5.5, c.y),
+                Pos2::new(c.x - 4.0, c.y + 5.5),
+            ]);
+        }
+        TransportIcon::Pause => {
+            for dx in [-3.4, 1.4] {
+                ui.painter().rect_filled(
+                    Rect::from_min_size(Pos2::new(c.x + dx, c.y - 5.0), Vec2::new(2.4, 10.0)),
+                    CornerRadius::same(1),
+                    fg,
+                );
+            }
+        }
+        TransportIcon::Prev => {
+            ui.painter().rect_filled(
+                Rect::from_min_size(Pos2::new(c.x - 5.2, c.y - 4.5), Vec2::new(1.8, 9.0)),
+                CornerRadius::same(1),
+                fg,
+            );
+            tri([
+                Pos2::new(c.x + 4.8, c.y - 4.5),
+                Pos2::new(c.x - 2.0, c.y),
+                Pos2::new(c.x + 4.8, c.y + 4.5),
+            ]);
+        }
+        TransportIcon::Next => {
+            tri([
+                Pos2::new(c.x - 4.8, c.y - 4.5),
+                Pos2::new(c.x + 2.0, c.y),
+                Pos2::new(c.x - 4.8, c.y + 4.5),
+            ]);
+            ui.painter().rect_filled(
+                Rect::from_min_size(Pos2::new(c.x + 3.4, c.y - 4.5), Vec2::new(1.8, 9.0)),
+                CornerRadius::same(1),
+                fg,
+            );
+        }
+    }
+    resp
 }
 
 /// High-contrast solid primary CTA squircle button.
