@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v0.2.0)'
+        description: 'Release tag to publish (e.g. v0.2.5)'
         required: true
-        default: 'v0.2.0'
+        default: 'v0.2.5'
 
 permissions:
   contents: write
@@ -168,11 +168,29 @@ jobs:
             TAG="v$TAG"
           fi
 
+          VER="${TAG#v}"
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          if [[ -f CHANGELOG.md ]]; then
+            awk -v ver="$VER" '$0 ~ "^## \\[" ver "\\]" {flag=1; next} /^## \[/ {flag=0} flag' CHANGELOG.md > "$NOTES_FILE"
+          else
+            : > "$NOTES_FILE"
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            if [[ -s "$NOTES_FILE" ]]; then
+              gh release edit "$TAG" --notes-file "$NOTES_FILE"
+            fi
           else
-            gh release create "$TAG" dist/* \
-              --title "Anox $TAG" \
-              --generate-notes \
-              --target "${{ github.sha }}"
+            if [[ -s "$NOTES_FILE" ]]; then
+              gh release create "$TAG" dist/* \
+                --title "Anox $TAG" \
+                --notes-file "$NOTES_FILE" \
+                --target "${{ github.sha }}"
+            else
+              gh release create "$TAG" dist/* \
+                --title "Anox $TAG" \
+                --generate-notes \
+                --target "${{ github.sha }}"
+            fi
           fi

@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "anox-app"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anox-net",
  "anox-platform",
@@ -231,7 +231,7 @@ dependencies = [
 
 [[package]]
 name = "anox-host"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anox-input",
  "anox-net",
@@ -251,11 +251,11 @@ dependencies = [
 
 [[package]]
 name = "anox-input"
-version = "0.2.0"
+version = "0.2.5"
 
 [[package]]
 name = "anox-net"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "aes-gcm",
  "anox-input",
@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "anox-platform"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anox-input",
  "base64",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "anox-setup"
-version = "0.2.0"
+version = "0.2.5"
 dependencies = [
  "anox-platform",
  "anyhow",

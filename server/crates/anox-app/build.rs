@@ -40,8 +40,8 @@ fn embed_win_resources(ws_root: &std::path::Path, bin_name: &str, description: &
     let rc_content = format!(
         "1 ICON \"{ico_slash}\"\n\
          1 VERSIONINFO\n\
-         FILEVERSION 0,2,0,0\n\
-         PRODUCTVERSION 0,2,0,0\n\
+         FILEVERSION 0,2,5,0\n\
+         PRODUCTVERSION 0,2,5,0\n\
          FILEFLAGSMASK 0x3fL\n\
          FILEFLAGS 0x0L\n\
          FILEOS 0x40004L\n\
@@ -54,12 +54,12 @@ fn embed_win_resources(ws_root: &std::path::Path, bin_name: &str, description: &
                  BEGIN\n\
                      VALUE \"CompanyName\", \"Alne\\0\"\n\
                      VALUE \"FileDescription\", \"{description}\\0\"\n\
-                     VALUE \"FileVersion\", \"0.2.0.0\\0\"\n\
+                     VALUE \"FileVersion\", \"0.2.5.0\\0\"\n\
                      VALUE \"InternalName\", \"{bin_name}\\0\"\n\
                      VALUE \"LegalCopyright\", \"Copyright (C) Alne\\0\"\n\
                      VALUE \"OriginalFilename\", \"{bin_name}.exe\\0\"\n\
                      VALUE \"ProductName\", \"Anox\\0\"\n\
-                     VALUE \"ProductVersion\", \"0.2.0.0\\0\"\n\
+                     VALUE \"ProductVersion\", \"0.2.5.0\\0\"\n\
                  END\n\
              END\n\
              BLOCK \"VarFileInfo\"\n\
