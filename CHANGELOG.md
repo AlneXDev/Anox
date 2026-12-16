@@ -2,6 +2,20 @@
 
 All notable changes to **Anox** are documented in this file.
 
+## [0.2.6] - 2026-12-16
+
+### Added
+- **Adaptive Fast Screen Streaming (`StreamPacing`):** Automatically steps `Fast` screen streaming down under sustained latency (`>= 125 ms`) and restores full `Fast` pacing once link health recovers (`<= 60 ms` and `>= 15 fps`), displaying a subtle `Fast ↓` indicator while scaled back and deferring quality transitions mid-drag.
+
+### Changed
+- **Screen, Pad & Dock UI Polish:** Refined `ScreenSurface` controls with compact icon-based screen visibility and display-switcher actions, upgraded `PadSurfaceGuides` and `PadPointerOverlay` with an optical sensor dot matrix and quadrant reticle arcs, and updated the active bottom navigation dock tab to filled `Accent` / `OnAccent` styling.
+
+### Fixed
+- **Screen Stream Reliability & Drag Cleanup:** Kept `StreamMeter` FPS sampling active in fullscreen mode, added zero-dimension frame and `Bitmap.DENSITY_NONE` guards in `DesktopVideo`, re-keyed screen gesture `pointerInput` cleanly across monitor/mode/connection changes, and released held drags reliably on gesture cancellation.
+
+### Performance
+- **True Reduced-Resolution Wallpaper & Lower Idle Overhead:** Applied `CompositingStrategy.Offscreen` to `LiveBackgroundShaderSurface`'s scaled `shaderLayer` so AGSL shaders execute strictly at reduced offscreen resolution before upscaling, paused wallpaper motion on video surfaces (`Gamepad` and `Screen`), and switched pad button/label fade collectors to `collectLatest`.
+
 ## [0.2.5] - 2026-12-15
 
 ### Added
